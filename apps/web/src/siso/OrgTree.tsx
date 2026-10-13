@@ -12,7 +12,7 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { newProjectId } from "../lib/utils";
-import { readProjects, readThreadShells, useProjects, useThreadShells, waitForThreadShell } from "../state/entities";
+import { readProjects, readThreadShells, useThreadShells, waitForThreadShell } from "../state/entities";
 import { agentSessionImport } from "../state/agentSessions";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -234,16 +234,11 @@ export function SisoOrgTree() {
   });
   const [active, setActive] = useState<string | null>(null);
   const shells = useThreadShells();
-  const projects = useProjects();
   if (!snap) return null;
   const { workspaces } = snap;
   // A seat handed to SISO Code has no siso-host any more: it stays in the tree from its thread here, with T3's run state.
-  // Handed over = its siso-host stopped and SISO Code holds a project named for it at its folder (bin/seat-to-t3 makes it).
-  const inT3 = (a: SisoAgent) =>
-    !hostLive(a) &&
-    !!a.session &&
-    (!!seatThreadId(a, shells) ||
-      projects.some((p) => p.title === a.name && !!a.cwd && trim(p.workspaceRoot) === trim(a.cwd)));
+  // Handed over (bin/seat-to-t3): Agent Base lists it as row "t3"; it stays in the tree with T3's run state.
+  const inT3 = (a: SisoAgent) => a.row === "t3" || (!hostLive(a) && !!seatThreadId(a, shells));
   const t3Status = (a: SisoAgent): SisoStatus => {
     const t = shells.find((x) => x.id === seatThreadId(a, shells));
     if (!t) return a.status;
