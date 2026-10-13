@@ -21,6 +21,9 @@ export type SisoAgent = {
   workspace?: string | null;
   project?: string | null;
   cwd?: string | null;
+  /** The Claude session the seat runs (siso-host's, or the one it handed to SISO Code). */
+  session?: string | null;
+  host?: { state?: string } | null;
   machine?: string | null;
   machineKey?: string | null;
   tool?: string | null;

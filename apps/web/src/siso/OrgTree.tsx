@@ -12,13 +12,16 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { newProjectId } from "../lib/utils";
-import { readProjects, readThreadShells } from "../state/entities";
+import { readProjects, readThreadShells, useThreadShells, waitForThreadShell } from "../state/entities";
+import { agentSessionImport } from "../state/agentSessions";
+import { threadEnvironment } from "../state/threads";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
-import { AGENT_BASE, faceFor, useAgentBase, type SisoAgent, type SisoWorkspace } from "./agentBase";
+import { AGENT_BASE, faceFor, useAgentBase, type SisoAgent, type SisoStatus, type SisoWorkspace } from "./agentBase";
 
 const ZERO_LINE = "rgba(34, 211, 238, 0.5)";
 const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate"> = { clients: "rolodex", research: "web", playground: "estate" };
@@ -47,10 +50,21 @@ const unplaced = (a: SisoAgent, all: SisoWorkspace[]) =>
   !a.workspace || a.workspace === "unassigned" || !all.some((w) => w.id === a.workspace);
 const markOf = (a: SisoAgent) => (a.navOffline ? "offline" : a.status);
 
-/** Opening an agent opens its project here (added the first time): its newest thread, or a new one. */
+/** A seat whose siso-host still runs it: SISO Code must not resume the same Claude session beside it (two writers). */
+const hostLive = (a: SisoAgent) => a.row === "live" && a.host?.state === "live";
+/** The T3 thread that carries a seat's Claude session: T3's importer names it import:<instance>:<session>. */
+const seatThreadId = (a: SisoAgent, shells: ReadonlyArray<{ id: string; archivedAt?: unknown }>) =>
+  a.session ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id : undefined;
+
+/** Opening a seat opens its own conversation here. A seat already handed to SISO Code opens its thread; a seat whose host
+ * has stopped is adopted first (T3 imports its Claude session, the thread is named and pinned as the seat); a seat still
+ * running under siso-host opens its project, as before, until it is handed over (siso-agent-zero bin/seat-to-t3). */
 function useOpenAgent() {
   const environmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, { reportFailure: false });
+  const pin = useOrchestrationCommand(threadEnvironment.pin, { reportFailure: false });
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const busy = useRef(false);
@@ -79,8 +93,28 @@ function useOpenAgent() {
           if (result._tag !== "Success") return;
           projectId = id;
         }
-        const newest = readThreadShells()
-          .filter((t) => t.environmentId === environmentId && t.projectId === projectId && !t.archivedAt)
+        const shells = () => readThreadShells().filter((t) => t.environmentId === environmentId);
+        let seatThread = seatThreadId(agent, shells());
+        if (!seatThread && agent.session && !hostLive(agent)) {
+          await importThreads({ environmentId, input: { projectId, expectedWorkspaceRoot: root } });
+          for (let i = 0; i < 20 && !seatThread; i++) {
+            await new Promise((r) => setTimeout(r, 150));
+            seatThread = seatThreadId(agent, shells());
+          }
+        }
+        if (seatThread) {
+          const ref = scopeThreadRef(environmentId, seatThread as never);
+          await waitForThreadShell(ref, 3000);
+          const shell = shells().find((t) => t.id === seatThread);
+          if (shell && shell.title !== agent.name) {
+            await updateMetadata({ environmentId, input: { threadId: shell.id, title: agent.name } });
+          }
+          if (shell && !shell.pinnedAt) await pin({ environmentId, input: { threadId: shell.id } });
+          await router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+          return;
+        }
+        const newest = shells()
+          .filter((t) => t.projectId === projectId && !t.archivedAt)
           .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
         if (newest) {
           await router.navigate({
@@ -94,7 +128,7 @@ function useOpenAgent() {
         busy.current = false;
       }
     },
-    [environmentId, createProject, handleNewThread, router],
+    [environmentId, createProject, importThreads, updateMetadata, pin, handleNewThread, router],
   );
 }
 
@@ -199,8 +233,20 @@ export function SisoOrgTree() {
     }
   });
   const [active, setActive] = useState<string | null>(null);
+  const shells = useThreadShells();
   if (!snap) return null;
-  const { agents, workspaces } = snap;
+  const { workspaces } = snap;
+  // A seat handed to SISO Code has no siso-host any more: it stays in the tree from its thread here, with T3's run state.
+  const inT3 = (a: SisoAgent) => !hostLive(a) && !!seatThreadId(a, shells);
+  const t3Status = (a: SisoAgent): SisoStatus => {
+    const t = shells.find((x) => x.id === seatThreadId(a, shells));
+    if (!t) return a.status;
+    if (t.pendingRuntimeRequest) return "needs";
+    if (t.activeRunId) return "working";
+    if (t.lastError) return "failed";
+    return "idle";
+  };
+  const agents = snap.agents.map((a) => (inT3(a) ? { ...a, row: "live", navOwner: true, navOffline: false, status: t3Status(a) } : a));
   const zero = agents.find((a) => a.zero);
   const nav = workspaces.filter((w) => w.nav).toSorted((a, b) => a.order - b.order);
   const isNested = (w: SisoWorkspace) => !!w.parent && nav.some((p) => p.id === w.parent);
