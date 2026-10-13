@@ -1,0 +1,333 @@
+// SISO: Agent Base's org tree, drawn natively in T3's sidebar (it was an iframe of Agent Base's ?embed=nav page, which
+// boxed it at a fixed height, cut its hover cards and left it narrower than T3's rows). Agent Zero on top, then each nav
+// workspace with its sub-projects and live owners, joined by the coloured lines; T3's threads follow in the same scroll.
+// Shaan, 14 Oct: "I want it to be agent 0 at the top. Like literally this one is what I want. We'll just keep threads
+// separately below that ... it needs to be clean so the full width still used ... T3 code they have better UI principles
+// but I like how all of our agents connect up". Ported from Agent Base's Sidebar.tsx (WorkspaceNav, TreeLines).
+import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { BoxIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, LaptopIcon, PaletteIcon } from "lucide-react";
+import { useRouter } from "@tanstack/react-router";
+import { CommandId } from "@t3tools/contracts";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+
+import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { newProjectId } from "../lib/utils";
+import { readProjects, readThreadShells } from "../state/entities";
+import { usePrimaryEnvironmentId } from "../state/environments";
+import { projectEnvironment } from "../state/projects";
+import { useAtomCommand } from "../state/use-atom-command";
+import { buildThreadRouteParams } from "../threadRoutes";
+import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
+import { AGENT_BASE, faceFor, useAgentBase, type SisoAgent, type SisoWorkspace } from "./agentBase";
+
+const ZERO_LINE = "rgba(34, 211, 238, 0.5)";
+const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate"> = { clients: "rolodex", research: "web", playground: "estate" };
+const BRANDS = new Set(["agent-base", "siso-agency", "halo"]);
+const CLOSED_BY_DEFAULT = new Set(["playground"]);
+const INFRA = new Set(["HEALTH", "EFFICIENCY", "ESTATE"]);
+const OPEN_KEY = "siso:org-open";
+const soft = (hex: string, alpha = 0.55) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
+  if (!m) return ZERO_LINE;
+  const n = parseInt(m[1]!, 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+};
+const trim = (p: string) => p.replace(/\/+$/, "");
+
+/** The nav home of a workspace id: itself if it is in the nav, else its nearest nav ancestor (Agent Base's navHome). */
+function navHome(id: string | null | undefined, all: SisoWorkspace[]): string | null {
+  let w = all.find((x) => x.id === id);
+  for (let i = 0; w && i < 8; i++) {
+    if (w.nav) return w.id;
+    w = all.find((x) => x.id === w!.parent);
+  }
+  return null;
+}
+const unplaced = (a: SisoAgent, all: SisoWorkspace[]) =>
+  !a.workspace || a.workspace === "unassigned" || !all.some((w) => w.id === a.workspace);
+const markOf = (a: SisoAgent) => (a.navOffline ? "offline" : a.status);
+
+/** Opening an agent opens its project here (added the first time): its newest thread, or a new one. */
+function useOpenAgent() {
+  const environmentId = usePrimaryEnvironmentId();
+  const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
+  const handleNewThread = useNewThreadHandler();
+  const router = useRouter();
+  const busy = useRef(false);
+  return useCallback(
+    async (agent: SisoAgent) => {
+      const root = agent.cwd ? trim(agent.cwd) : "";
+      if (!environmentId || !root || busy.current) return;
+      busy.current = true;
+      try {
+        let projectId = readProjects().find(
+          (p) => p.environmentId === environmentId && trim(p.workspaceRoot) === root,
+        )?.id;
+        if (!projectId) {
+          const id = newProjectId();
+          const result = await createProject({
+            environmentId,
+            input: {
+              projectId: id,
+              commandId: CommandId.make(`siso:project:create:${id}`),
+              title: agent.name,
+              workspaceRoot: root,
+              createWorkspaceRootIfMissing: false,
+              defaultModelSelection: null,
+            },
+          });
+          if (result._tag !== "Success") return;
+          projectId = id;
+        }
+        const newest = readThreadShells()
+          .filter((t) => t.environmentId === environmentId && t.projectId === projectId && !t.archivedAt)
+          .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+        if (newest) {
+          await router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(scopeThreadRef(environmentId, newest.id)),
+          });
+        } else {
+          await handleNewThread(scopeProjectRef(environmentId, projectId));
+        }
+      } finally {
+        busy.current = false;
+      }
+    },
+    [environmentId, createProject, handleNewThread, router],
+  );
+}
+
+const Machine = ({ a }: { a: SisoAgent }) => {
+  const away = !!a.machine && !/laptop|macbook/i.test(`${a.machineKey ?? ""} ${a.machine}`);
+  const Icon = away ? BoxIcon : LaptopIcon;
+  return (
+    <span className="siso-org__machine" title={a.machine ?? "Laptop"}>
+      <Icon size={11} />
+    </span>
+  );
+};
+
+function Logo({ w, tree, parent, color }: { w: SisoWorkspace; tree: string; parent: string; color: string }) {
+  const [missing, setMissing] = useState(false);
+  return (
+    <span className="siso-org__logo" aria-hidden data-tree-id={tree} data-tree-parent={parent} data-tree-color={color}>
+      {w.id in FOLDER_ICON ? (
+        <LivingIcon name={FOLDER_ICON[w.id]!} size={22} variant="glyph" />
+      ) : w.id === "ui-hub" ? (
+        <PaletteIcon size={18} />
+      ) : BRANDS.has(w.id) ? (
+        <WorkspaceMark brand={w.id as "halo"} size={22} />
+      ) : w.logo && !missing ? (
+        <img src={`${AGENT_BASE}/api/workspace-logos/${w.id}`} alt="" onError={() => setMissing(true)} />
+      ) : (
+        <FolderIcon size={20} />
+      )}
+    </span>
+  );
+}
+
+/** One SVG layer drawn from where the faces and icons are (Agent Base's TreeLines): each child gets an elbow from the
+ * bottom of its parent's icon to the left edge of its own. */
+function TreeLines({ children }: { children: ReactNode }) {
+  const root = useRef<HTMLDivElement | null>(null);
+  const svg = useRef<SVGSVGElement | null>(null);
+  useLayoutEffect(() => {
+    const el = root.current;
+    const layer = svg.current;
+    if (!el || !layer) return;
+    let frame = 0;
+    let drawn = "";
+    const draw = () => {
+      frame = 0;
+      const R = el.getBoundingClientRect();
+      const ids = new Map<string, DOMRect>();
+      el.querySelectorAll<HTMLElement>("[data-tree-id]").forEach((n) => ids.set(n.dataset.treeId!, n.getBoundingClientRect()));
+      const paths: string[] = [];
+      el.querySelectorAll<HTMLElement>("[data-tree-parent]").forEach((c) => {
+        const P = ids.get(c.dataset.treeParent!);
+        const C = c.getBoundingClientRect();
+        if (!P || !P.width || !C.width) return;
+        const x = (P.left + P.right) / 2 - R.left;
+        const y0 = P.bottom - R.top;
+        const cy = (C.top + C.bottom) / 2 - R.top;
+        const x1 = C.left - R.left;
+        const k = Math.min(9, (cy - y0) / 2, (x1 - x) / 2);
+        if (k <= 0) return;
+        paths.push(
+          `<path d="M${x.toFixed(1)} ${y0.toFixed(1)}V${(cy - k).toFixed(1)}Q${x.toFixed(1)} ${cy.toFixed(1)} ${(x + k).toFixed(1)} ${cy.toFixed(1)}H${x1.toFixed(1)}" stroke="${c.dataset.treeColor ?? ZERO_LINE}"/>`,
+        );
+      });
+      const html = paths.join("");
+      if (html === drawn) return;
+      drawn = html;
+      layer.innerHTML = html;
+    };
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    draw();
+    const resize = new ResizeObserver(later);
+    resize.observe(el);
+    const mutate = new MutationObserver((records) => {
+      if (records.some((r) => !layer.contains(r.target))) later();
+    });
+    mutate.observe(el, { childList: true, subtree: true });
+    void document.fonts?.ready.then(later);
+    return () => {
+      resize.disconnect();
+      mutate.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return (
+    <div className="siso-org__tree" ref={root}>
+      <svg ref={svg} className="siso-org__lines" aria-hidden fill="none" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+      {children}
+    </div>
+  );
+}
+
+export function SisoOrgTree() {
+  const snap = useAgentBase();
+  const openAgent = useOpenAgent();
+  const [opened, setOpened] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  });
+  const [active, setActive] = useState<string | null>(null);
+  if (!snap) return null;
+  const { agents, workspaces } = snap;
+  const zero = agents.find((a) => a.zero);
+  const nav = workspaces.filter((w) => w.nav).toSorted((a, b) => a.order - b.order);
+  const isNested = (w: SisoWorkspace) => !!w.parent && nav.some((p) => p.id === w.parent);
+  const live = agents.filter((a) => a.navOwner && a.row === "live" && !a.zero && !INFRA.has(a.name.toUpperCase()));
+  const needs = agents.filter((a) => !a.zero && a.row === "live" && a.status === "needs").length;
+  const ownersOf = (id: string) => {
+    const own = live.filter((a) =>
+      id === "playground"
+        ? unplaced(a, workspaces) || navHome(a.workspace, workspaces) === id
+        : navHome(a.workspace, workspaces) === id,
+    );
+    const roots = own.filter((a) => !own.some((p) => p.id === a.navParentId));
+    return roots.flatMap((a) => [a, ...own.filter((c) => c.navParentId === a.id)]);
+  };
+  const workingIn = (id: string): number =>
+    ownersOf(id).filter((a) => a.status === "working").length +
+    nav.filter((k) => k.parent === id).reduce((n, k) => n + workingIn(k.id), 0);
+  const open = (a: SisoAgent) => {
+    setActive(a.id);
+    void openAgent(a);
+  };
+  const toggle = (id: string, now: boolean) =>
+    setOpened((s) => {
+      const next = { ...s, [id]: !now };
+      localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+      return next;
+    });
+
+  const node = (w: SisoWorkspace, parentTree: string, parentColor: string): ReactNode => {
+    const kids = nav.filter((k) => k.parent === w.id);
+    const owners = ownersOf(w.id);
+    const tree = `w:${w.id}`;
+    const line = soft(w.color);
+    const isOpen = opened[w.id] ?? !CLOSED_BY_DEFAULT.has(w.id);
+    const has = kids.length > 0 || owners.length > 0;
+    const working = workingIn(w.id);
+    const busy = owners.filter((a) => !a.navOffline && ["working", "needs", "failed"].includes(markOf(a)));
+    const idle = owners
+      .filter((a) => !busy.includes(a))
+      .toSorted((x, y) => Number(!!x.navOffline) - Number(!!y.navOffline));
+    return (
+      <div className="siso-org__ws" key={w.id} style={{ "--ws-color": w.color } as CSSProperties}>
+        <button
+          type="button"
+          className="siso-org__ws-row"
+          aria-expanded={has ? isOpen : undefined}
+          onClick={() => has && toggle(w.id, isOpen)}
+        >
+          <Logo w={w} tree={tree} parent={parentTree} color={parentColor} />
+          <span className="siso-org__ws-name">{w.name}</span>
+          {working > 0 && <span className="siso-org__working" title={`${working} working`}>{working}</span>}
+          {has && (isOpen ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />)}
+        </button>
+        {isOpen && has && (
+          <div className="siso-org__kids">
+            {busy.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                className={`siso-org__owner${active === a.id ? " is-active" : ""}`}
+                title={a.cwd ?? a.name}
+                onClick={() => open(a)}
+              >
+                <span className={`siso-org__ring is-${markOf(a)}`} data-tree-parent={tree} data-tree-color={line}>
+                  <AgentFace {...faceFor(a)} size={20} />
+                </span>
+                <b>{a.name}</b>
+                <Machine a={a} />
+              </button>
+            ))}
+            {idle.length > 0 && (
+              <div className="siso-org__idle">
+                <span
+                  className={`siso-org__idle-faces${idle.length >= 3 ? " is-grid" : ""}`}
+                  aria-hidden
+                  data-tree-parent={tree}
+                  data-tree-color={line}
+                >
+                  {idle.slice(0, 4).map((a) => (
+                    <AgentFace key={a.id} {...faceFor(a)} size={18} />
+                  ))}
+                </span>
+                <span className="siso-org__idle-names">
+                  {idle.map((a, i) => (
+                    <Fragment key={a.id}>
+                      {i > 0 && ", "}
+                      <button
+                        type="button"
+                        className={[active === a.id && "is-active", a.navOffline && "is-offline"].filter(Boolean).join(" ") || undefined}
+                        title={a.navOffline ? `${a.name} is stopped` : (a.cwd ?? a.name)}
+                        onClick={() => open(a)}
+                      >
+                        {a.name}
+                        <Machine a={a} />
+                      </button>
+                    </Fragment>
+                  ))}
+                </span>
+              </div>
+            )}
+            {kids.map((k) => node(k, tree, line))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <section className="siso-org" data-testid="siso-org-tree" aria-label="SISO agents">
+      <TreeLines>
+        {zero && (
+          <button
+            type="button"
+            className={`siso-org__zero${active === zero.id ? " is-active" : ""}`}
+            onClick={() => open(zero)}
+            title={zero.cwd ?? "Agent Zero"}
+          >
+            <span className={`siso-org__ring is-${markOf(zero)}`} data-tree-id="zero">
+              <AgentFace {...faceFor(zero)} size={34} />
+            </span>
+            <b>Agent Zero</b>
+            {needs > 0 && <span className="siso-org__needs" title={`${needs} need you`}>{needs}</span>}
+          </button>
+        )}
+        <div className="siso-org__workspaces">{nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}</div>
+      </TreeLines>
+      <div className="siso-org__threads-label">Threads</div>
+    </section>
+  );
+}

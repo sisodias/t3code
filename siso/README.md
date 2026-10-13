@@ -20,6 +20,7 @@ Each is marked `SISO:` in the file. On a merge conflict, keep theirs and redo ou
 
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` (`SidebarBrandMark`): "SISO" in place of the T3 wordmark.
 - `apps/web/src/branding.ts` (`APP_BASE_NAME`): "SISO Code" (window title, About).
-- `apps/web/src/components/Sidebar.tsx`: `<SisoOrgNav />` (`apps/web/src/siso/OrgNav.tsx`) above the threads: Agent
-  Base's org tree (its `?embed=nav` page), folded to Agent Zero; opening an agent opens its project here.
+- `apps/web/src/components/Sidebar.tsx`: `<SisoOrgTree />` (`apps/web/src/siso/OrgTree.tsx`) first inside the sidebar's scroll:
+  Agent Base's org tree drawn natively (faces from the vendored `apps/web/src/siso/halo-face`, data from Agent Base's
+  `/api/agents`), then T3's threads; opening an agent opens its project here. (The iframe version is in `siso/_archive/`.)
 - `apps/web/src/main.tsx`: loads `apps/web/src/siso/siso.css` after T3's styles.
