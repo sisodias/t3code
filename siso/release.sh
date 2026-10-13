@@ -3,7 +3,7 @@
 # GitHub release laptop-<sha>; `release.sh install` then installs it here (siso/install-laptop.sh).
 set -eu
 cd "${0:A:h}/.."
-export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
+export PATH=/opt/homebrew/opt/node@22/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "check out origin/main first"; exit 1; }
 tag=laptop-$(git rev-parse --short=8 HEAD)
 if ! gh release view "$tag" -R sisodias/siso-code >/dev/null 2>&1; then
