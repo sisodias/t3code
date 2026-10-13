@@ -1,43 +1,236 @@
-/* SISO: our styles, loaded after T3's (siso/README.md). */
-.siso-org-nav {
-  position: relative;
-  flex: 0 0 auto;
-  height: 100px; /* Agent Zero's row (30-94 px in the embed) */
-  overflow: hidden;
-  border-bottom: 1px solid var(--color-sidebar-border, rgb(255 255 255 / 0.08));
+/* SISO: our styles, loaded after T3's (siso/README.md). The org tree uses T3's sidebar tokens and row rhythm so it reads
+   as part of T3's sidebar, full width, with Agent Base's faces, logos and coloured lines. */
+.siso-org {
+  padding: 6px 8px 4px;
 }
-.siso-org-nav > iframe {
-  display: block;
+.siso-org__tree {
+  position: relative;
+}
+.siso-org__lines {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  border: 0;
-  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
 }
-.siso-org-nav[data-open] {
-  height: 55vh;
-  min-height: 160px;
-  max-height: 85vh;
-  resize: vertical;
+.siso-org__tree > :not(.siso-org__lines) {
+  position: relative;
+  z-index: 1;
 }
-.siso-org-nav:not([data-open]) > iframe {
-  pointer-events: auto;
+.siso-org button {
+  cursor: pointer;
 }
-.siso-org-nav__toggle {
-  position: absolute;
-  top: 49px;
-  right: 10px;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+.siso-org__zero {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  text-align: left;
+}
+.siso-org__zero > b {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-foreground);
+}
+.siso-org__zero:hover,
+.siso-org__zero.is-active {
+  background: var(--color-accent, rgb(255 255 255 / 0.06));
+}
+.siso-org__needs {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: rgb(240 176 63 / 0.16);
+  color: #f0b03f;
+  font-size: 11px;
+  font-weight: 650;
+  text-align: center;
+}
+.siso-org__workspaces {
+  margin: 4px 0 0 30px;
+}
+.siso-org__ws-row {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 8px 3px 0;
   border-radius: 8px;
-  color: var(--color-muted-foreground, #9ca3af);
-  background: rgb(0 0 0 / 0.35);
-  transition: transform 0.15s;
+  color: var(--color-muted-foreground);
+  text-align: left;
 }
-.siso-org-nav__toggle:hover {
-  color: var(--color-foreground, #e5e7eb);
+.siso-org__ws-row:hover {
+  background: var(--color-accent, rgb(255 255 255 / 0.04));
 }
-.siso-org-nav:not([data-open]) .siso-org-nav__toggle {
-  transform: rotate(-90deg);
+.siso-org__ws-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.siso-org__logo {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  place-items: center;
+  color: var(--ws-color);
+}
+.siso-org__logo svg,
+.siso-org__logo .wm {
+  width: 22px;
+  height: 22px;
+}
+.siso-org__logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.siso-org__working {
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: #3ecf8e1f;
+  color: #3ecf8e;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.siso-org__kids {
+  margin-left: 28px;
+}
+.siso-org__owner {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 8px 4px 0;
+  border-radius: 8px;
+  text-align: left;
+}
+.siso-org__owner b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.siso-org__owner:hover,
+.siso-org__owner.is-active {
+  background: color-mix(in srgb, var(--ws-color) 12%, transparent);
+}
+.siso-org__machine {
+  display: inline-flex;
+  flex: none;
+  margin-left: 4px;
+  vertical-align: -1px;
+  color: var(--color-muted-foreground);
+  opacity: 0.7;
+}
+.siso-org__idle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 8px 4px 0;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+}
+.siso-org__idle-faces {
+  display: flex;
+  flex: none;
+}
+.siso-org__idle-faces > * + * {
+  margin-left: -6px;
+}
+.siso-org__idle-faces.is-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 18px);
+  gap: 2px;
+}
+.siso-org__idle-faces.is-grid > * + * {
+  margin-left: 0;
+}
+.siso-org__idle-names {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.siso-org__idle-names button {
+  color: inherit;
+  font: inherit;
+}
+.siso-org__idle-names button:hover,
+.siso-org__idle-names button.is-active {
+  color: var(--color-foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.siso-org__idle-names .is-offline {
+  opacity: 0.5;
+}
+.siso-org__ring {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  border-radius: 50%;
+}
+.siso-org__ring::after {
+  position: absolute;
+  inset: -2px;
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  content: "";
+  pointer-events: none;
+}
+.siso-org__ring.is-working::after {
+  border-color: rgb(56 189 248 / 0.2);
+  border-top-color: #38bdf8;
+  border-right-color: #38bdf8;
+  animation: siso-ring-turn 1.6s linear infinite;
+}
+.siso-org__ring.is-needs::after {
+  border-color: #f0b03f;
+  box-shadow: 0 0 8px rgb(240 176 63 / 0.55);
+}
+.siso-org__ring.is-failed::after {
+  border-color: #ef5b4c;
+}
+.siso-org__ring.is-offline {
+  opacity: 0.45;
+}
+@keyframes siso-ring-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .siso-org__ring.is-working::after {
+    animation: none;
+  }
+}
+.siso-org__threads-label {
+  margin: 10px 8px 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border, rgb(255 255 255 / 0.08));
+  color: var(--color-muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
