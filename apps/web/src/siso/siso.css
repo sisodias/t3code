@@ -2,7 +2,7 @@
 .siso-org-nav {
   position: relative;
   flex: 0 0 auto;
-  height: 76px; /* Agent Zero's row */
+  height: 100px; /* Agent Zero's row (30-94 px in the embed) */
   overflow: hidden;
   border-bottom: 1px solid var(--color-sidebar-border, rgb(255 255 255 / 0.08));
 }
@@ -24,7 +24,7 @@
 }
 .siso-org-nav__toggle {
   position: absolute;
-  top: 26px;
+  top: 49px;
   right: 10px;
   display: grid;
   place-items: center;
