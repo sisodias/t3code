@@ -8,9 +8,10 @@ Agent Base as the **SISO Code** module (Agent Base's `modules/siso-code`), besid
   their updates merge cleanly. Anything general goes back to T3 as a pull request.
 - Runs on Shaan's laptop: launchd `com.siso.code` there (127.0.0.1:5490, state in `~/.local/state/siso-code`), from a
   production copy in `~/.local/share/siso-code/app/t3` (server, its node_modules, and the web files as `dist/client`).
-  The mini builds that copy and publishes it as a GitHub release `laptop-<sha>` (`publish()` in `sync-upstream.sh`);
-  Agent Base's update (`tools/siso-code-install`, run by `ab-switch`) installs the newest one and restarts the server. It ran on the mini first; the laptop
+  `siso/release.sh install` (on the laptop, at origin/main) builds that copy, publishes it as a GitHub release
+  `laptop-<sha>` and installs it; `siso/install-laptop.sh [tag]` installs a published one and restarts the server. It ran on the mini first; the laptop
   is ~300 ms from the mini, so every file and call crawled (13 Oct: "surely we should be running T3 code on my laptop").
+- What comes over from Agent Base, and in what order: `siso/PORT-MAP.md`.
 - `siso/sync-upstream.sh` (launchd `com.siso.code-sync`, nightly 04:30): merge T3's main, build, publish the laptop build; on a conflict
   or a failed build it stops, leaves the running build alone and tells Agent Zero.
 

@@ -4,8 +4,23 @@
 // Shaan, 14 Oct: "I want it to be agent 0 at the top. Like literally this one is what I want. We'll just keep threads
 // separately below that ... it needs to be clean so the full width still used ... T3 code they have better UI principles
 // but I like how all of our agents connect up". Ported from Agent Base's Sidebar.tsx (WorkspaceNav, TreeLines).
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { BoxIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, LaptopIcon, PaletteIcon } from "lucide-react";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import {
+  BoxIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  LaptopIcon,
+  PaletteIcon,
+} from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import { CommandId } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -13,7 +28,12 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { newProjectId } from "../lib/utils";
-import { readProjects, readThreadShells, useThreadShells, waitForThreadShell } from "../state/entities";
+import {
+  readProjects,
+  readThreadShells,
+  useThreadShells,
+  waitForThreadShell,
+} from "../state/entities";
 import { agentSessionImport } from "../state/agentSessions";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
@@ -22,12 +42,25 @@ import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
-import { AGENT_BASE, faceFor, useAgentBase, type SisoAgent, type SisoStatus, type SisoWorkspace } from "./agentBase";
+import {
+  AGENT_BASE,
+  faceFor,
+  useAgentBase,
+  type SisoAgent,
+  type SisoStatus,
+  type SisoWorkspace,
+} from "./agentBase";
 
 const ZERO_LINE = "rgba(34, 211, 238, 0.5)";
-const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate"> = { clients: "rolodex", research: "web", playground: "estate" };
+const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate" | "library"> = {
+  clients: "rolodex",
+  research: "web",
+  playground: "estate",
+  library: "library",
+};
 const BRANDS = new Set(["agent-base", "siso-agency", "halo"]);
-const CLOSED_BY_DEFAULT = new Set(["playground"]);
+// Shaan works almost only in HALO and SISO Agency; the Library (Research, Playground, PEOPLE-GRAPH, AGENTS-HUB) starts shut.
+const CLOSED_BY_DEFAULT = new Set(["library", "playground"]);
 const INFRA = new Set(["HEALTH", "EFFICIENCY", "ESTATE"]);
 const OPEN_KEY = "siso:org-open";
 const THREADS_KEY = "siso:threads-open";
@@ -66,7 +99,9 @@ function useOpenAgent() {
   const environmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
-  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, { reportFailure: false });
+  const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const busy = useRef(false);
@@ -109,9 +144,15 @@ function useOpenAgent() {
           await waitForThreadShell(ref, 3000);
           const shell = shells().find((t) => t.id === seatThread);
           if (shell && shell.title !== agent.name) {
-            await updateMetadata({ environmentId, input: { threadId: shell.id, title: agent.name } });
+            await updateMetadata({
+              environmentId,
+              input: { threadId: shell.id, title: agent.name },
+            });
           }
-          await router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+          await router.navigate({
+            to: "/$environmentId/$threadId",
+            params: buildThreadRouteParams(ref),
+          });
           return;
         }
         const newest = shells()
@@ -143,10 +184,26 @@ const Machine = ({ a }: { a: SisoAgent }) => {
   );
 };
 
-function Logo({ w, tree, parent, color }: { w: SisoWorkspace; tree: string; parent: string; color: string }) {
+function Logo({
+  w,
+  tree,
+  parent,
+  color,
+}: {
+  w: SisoWorkspace;
+  tree: string;
+  parent: string;
+  color: string;
+}) {
   const [missing, setMissing] = useState(false);
   return (
-    <span className="siso-org__logo" aria-hidden data-tree-id={tree} data-tree-parent={parent} data-tree-color={color}>
+    <span
+      className="siso-org__logo"
+      aria-hidden
+      data-tree-id={tree}
+      data-tree-parent={parent}
+      data-tree-color={color}
+    >
       {w.id in FOLDER_ICON ? (
         <LivingIcon name={FOLDER_ICON[w.id]!} size={22} variant="glyph" />
       ) : w.id === "ui-hub" ? (
@@ -154,7 +211,11 @@ function Logo({ w, tree, parent, color }: { w: SisoWorkspace; tree: string; pare
       ) : BRANDS.has(w.id) ? (
         <WorkspaceMark brand={w.id as "halo"} size={22} />
       ) : w.logo && !missing ? (
-        <img src={`${AGENT_BASE}/api/workspace-logos/${w.id}`} alt="" onError={() => setMissing(true)} />
+        <img
+          src={`${AGENT_BASE}/api/workspace-logos/${w.id}`}
+          alt=""
+          onError={() => setMissing(true)}
+        />
       ) : (
         <FolderIcon size={20} />
       )}
@@ -177,7 +238,9 @@ function TreeLines({ children }: { children: ReactNode }) {
       frame = 0;
       const R = el.getBoundingClientRect();
       const ids = new Map<string, DOMRect>();
-      el.querySelectorAll<HTMLElement>("[data-tree-id]").forEach((n) => ids.set(n.dataset.treeId!, n.getBoundingClientRect()));
+      el.querySelectorAll<HTMLElement>("[data-tree-id]").forEach((n) =>
+        ids.set(n.dataset.treeId!, n.getBoundingClientRect()),
+      );
       const paths: string[] = [];
       el.querySelectorAll<HTMLElement>("[data-tree-parent]").forEach((c) => {
         const P = ids.get(c.dataset.treeParent!);
@@ -217,7 +280,15 @@ function TreeLines({ children }: { children: ReactNode }) {
   }, []);
   return (
     <div className="siso-org__tree" ref={root}>
-      <svg ref={svg} className="siso-org__lines" aria-hidden fill="none" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" />
+      <svg
+        ref={svg}
+        className="siso-org__lines"
+        aria-hidden
+        fill="none"
+        strokeWidth={1.3}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
       {children}
     </div>
   );
@@ -256,7 +327,9 @@ export function SisoOrgTree() {
     if (run === "failed") return "failed";
     return "idle";
   };
-  const agents = snap.agents.map((a) => (inT3(a) ? { ...a, row: "live", navOwner: true, navOffline: false, status: t3Status(a) } : a));
+  const agents = snap.agents.map((a) =>
+    inT3(a) ? { ...a, row: "live", navOwner: true, navOffline: false, status: t3Status(a) } : a,
+  );
   // Agent Zero handed to SISO Code comes back as a plain "t3" row; it still heads the tree.
   const zero = agents.find((a) => a.zero) ?? agents.find((a) => a.name === ZERO_NAME);
   const nav = workspaces.filter((w) => w.nav).toSorted((a, b) => a.order - b.order);
@@ -264,7 +337,14 @@ export function SisoOrgTree() {
   // A seat's own thread shows as the seat in the tree, never again in T3's thread list.
   const seatThreads = agents.map((a) => seatThreadId(a, shells)).filter((id): id is string => !!id);
   const looseThreads = shells.filter((t) => !t.archivedAt && !seatThreads.includes(t.id)).length;
-  const live = agents.filter((a) => a.navOwner && a.row === "live" && !a.zero && a.name !== ZERO_NAME && !INFRA.has(a.name.toUpperCase()));
+  const live = agents.filter(
+    (a) =>
+      a.navOwner &&
+      a.row === "live" &&
+      !a.zero &&
+      a.name !== ZERO_NAME &&
+      !INFRA.has(a.name.toUpperCase()),
+  );
   const needs = agents.filter((a) => !a.zero && a.row === "live" && a.status === "needs").length;
   const ownersOf = (id: string) => {
     const own = live.filter((a) =>
@@ -297,7 +377,9 @@ export function SisoOrgTree() {
     const isOpen = opened[w.id] ?? !CLOSED_BY_DEFAULT.has(w.id);
     const has = kids.length > 0 || owners.length > 0;
     const working = workingIn(w.id);
-    const busy = owners.filter((a) => !a.navOffline && ["working", "needs", "failed"].includes(markOf(a)));
+    const busy = owners.filter(
+      (a) => !a.navOffline && ["working", "needs", "failed"].includes(markOf(a)),
+    );
     const idle = owners
       .filter((a) => !busy.includes(a))
       .toSorted((x, y) => Number(!!x.navOffline) - Number(!!y.navOffline));
@@ -311,7 +393,11 @@ export function SisoOrgTree() {
         >
           <Logo w={w} tree={tree} parent={parentTree} color={parentColor} />
           <span className="siso-org__ws-name">{w.name}</span>
-          {working > 0 && <span className="siso-org__working" title={`${working} working`}>{working}</span>}
+          {working > 0 && (
+            <span className="siso-org__working" title={`${working} working`}>
+              {working}
+            </span>
+          )}
           {has && (isOpen ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />)}
         </button>
         {isOpen && has && (
@@ -324,7 +410,11 @@ export function SisoOrgTree() {
                 title={a.cwd ?? a.name}
                 onClick={() => open(a)}
               >
-                <span className={`siso-org__ring is-${markOf(a)}`} data-tree-parent={tree} data-tree-color={line}>
+                <span
+                  className={`siso-org__ring is-${markOf(a)}`}
+                  data-tree-parent={tree}
+                  data-tree-color={line}
+                >
                   <AgentFace {...faceFor(a)} size={20} />
                 </span>
                 <b>{a.name}</b>
@@ -349,7 +439,11 @@ export function SisoOrgTree() {
                       {i > 0 && ", "}
                       <button
                         type="button"
-                        className={[active === a.id && "is-active", a.navOffline && "is-offline"].filter(Boolean).join(" ") || undefined}
+                        className={
+                          [active === a.id && "is-active", a.navOffline && "is-offline"]
+                            .filter(Boolean)
+                            .join(" ") || undefined
+                        }
                         title={a.navOffline ? `${a.name} is stopped` : (a.cwd ?? a.name)}
                         onClick={() => open(a)}
                       >
@@ -387,16 +481,30 @@ export function SisoOrgTree() {
               <AgentFace {...faceFor(zero)} size={34} />
             </span>
             <b>Agent Zero</b>
-            {needs > 0 && <span className="siso-org__needs" title={`${needs} need you`}>{needs}</span>}
+            {needs > 0 && (
+              <span className="siso-org__needs" title={`${needs} need you`}>
+                {needs}
+              </span>
+            )}
           </button>
         )}
-        <div className="siso-org__workspaces">{nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}</div>
+        <div className="siso-org__workspaces">
+          {nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}
+        </div>
       </TreeLines>
       {seatThreads.length > 0 && (
-        <style>{seatThreads.map((id) => `[data-thread-item$="${CSS.escape(id)}"]`).join(",") + "{display:none}"}</style>
+        <style>
+          {seatThreads.map((id) => `[data-thread-item$="${CSS.escape(id)}"]`).join(",") +
+            "{display:none}"}
+        </style>
       )}
       <div className="siso-org__threads">
-        <CollapsibleSectionHeader expanded={threadsOpen} onClick={toggleThreads} tone="muted" data-testid="siso-threads-toggle">
+        <CollapsibleSectionHeader
+          expanded={threadsOpen}
+          onClick={toggleThreads}
+          tone="muted"
+          data-testid="siso-threads-toggle"
+        >
           {threadsOpen ? "Threads" : `Threads (${looseThreads})`}
         </CollapsibleSectionHeader>
       </div>
