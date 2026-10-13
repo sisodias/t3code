@@ -20,8 +20,8 @@ Rule: our parts are new files under `apps/web/src/siso/` and `apps/server/src/si
 
 - Each owner = a T3 project at its repo (`workspaceRoot`), with one pinned home thread named after the owner.
 - Identity and memory come from the repo, as today: `AGENTS.md`/`CLAUDE.md`, `.agents/HANDOFF.md`, `.agents/memory/`.
-  T3's Claude adapter does not pass `settingSources`, so the SDK loads none of those; our edit passes
-  `["user", "project", "local"]` (one line in `ClaudeAdapterV2.ts`).
+  T3's Claude adapter leaves `settingSources` unset, and the SDK (0.3.276) then loads every source like the CLI, so a
+  thread already reads the repo's `CLAUDE.md` (and `AGENTS.md` through its `@AGENTS.md`). No edit needed.
 - The thread resumes the same Claude session each turn (T3 stores the native session id); Claude Code compacts inside it.
 - Agent Zero first, beside the herdr one for a week; then HALO and the owners. Herdr stays until nothing calls it.
 
@@ -36,6 +36,6 @@ Rule: our parts are new files under `apps/web/src/siso/` and `apps/server/src/si
 ## Order
 
 1. Org tree section with faces (read-only, opens threads).
-2. `settingSources` edit; Agent Zero's home thread; a week beside herdr.
+2. Agent Zero's home thread: his Claude session handed from siso-host to T3; a week beside herdr.
 3. Composer HUD and beam.
 4. HALO and the rest of the owners.
