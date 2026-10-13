@@ -234,3 +234,192 @@
 .siso-org[data-threads-closed] + * {
   display: none;
 }
+
+/* SISO: the Halo rim from Agent Base's voice app (packages/siso-shell/src/halo-rim/halo-rim.css), on the right-hand
+   details card and the composer. A 1.5 px conic ring masked to the edge plus a soft outer light. It is still while idle,
+   turns while the agent works (Stop is showing) and turns faster in voice colours while the mic listens; reduced motion
+   keeps it still. Only the ring layer animates, and only in those states. */
+@property --siso-rim-ang {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+:root {
+  --siso-voice: #a78bfa;
+  --siso-voice-2: #f472b6;
+  --siso-rim-hue: #a78bfa;
+  --siso-rim-cyan: #22d3ee;
+  --siso-rim-glow: 45%;
+}
+html:not(.dark) {
+  --siso-rim-hue: #8b5cf6;
+  --siso-rim-cyan: #06b6d4;
+  --siso-rim-glow: 28%;
+}
+[data-thread-details-card],
+[data-chat-composer-main-surface="true"]:not(.ultrathink-frame) {
+  --siso-rim-ring: conic-gradient(
+    from var(--siso-rim-ang),
+    var(--siso-rim-hue),
+    var(--siso-rim-cyan),
+    color-mix(in srgb, var(--siso-rim-hue) 30%, transparent),
+    color-mix(in srgb, var(--siso-rim-hue) 60%, #6080ff),
+    var(--siso-rim-hue)
+  );
+  box-shadow:
+    0 14px 44px -14px color-mix(in srgb, var(--siso-rim-hue) var(--siso-rim-glow), transparent),
+    0 0 34px -10px
+      color-mix(in srgb, var(--siso-rim-cyan) calc(var(--siso-rim-glow) * 0.8), transparent);
+}
+[data-thread-details-card]::after,
+[data-chat-composer-main-surface="true"]:not(.ultrathink-frame)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: var(--siso-rim-ring);
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+[data-thread-details-card] {
+  position: relative;
+}
+[data-chat-composer-main-surface="true"]:has([aria-label="Stop generation"])::before {
+  animation: siso-rim-spin 6s linear infinite;
+}
+[data-chat-composer-main-surface="true"]:has([data-siso-voice="listening"]) {
+  --siso-rim-hue: var(--siso-voice);
+  --siso-rim-cyan: var(--siso-voice-2);
+}
+[data-chat-composer-main-surface="true"]:has([data-siso-voice="listening"])::before {
+  animation: siso-rim-spin 3s linear infinite;
+}
+@keyframes siso-rim-spin {
+  to {
+    --siso-rim-ang: 360deg;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-chat-composer-main-surface="true"]::before {
+    animation: none !important;
+  }
+}
+
+/* SISO: the composer HUD (ComposerHud.tsx), Agent Base's input-bar gauges in T3's footer type and colours. */
+.siso-hud {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 2px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-muted-foreground);
+  --siso-ok: color-mix(in oklab, var(--color-muted-foreground) 80%, transparent);
+  --siso-warn: #f59e0b;
+  --siso-hot: var(--color-error, #ef4444);
+}
+.siso-hud__muted {
+  opacity: 0.65;
+}
+.siso-hud__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: default;
+}
+.siso-hud__chip:hover {
+  background: color-mix(in srgb, var(--color-muted-foreground) 12%, transparent);
+}
+.siso-hud__bar {
+  position: relative;
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-muted-foreground) 22%, transparent);
+}
+.siso-hud__bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--siso-ok);
+  transition: width 0.5s ease-out;
+}
+.siso-hud__bar b {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--siso-rim-hue);
+}
+.siso-hud__chip.is-warn .siso-hud__bar i {
+  background: var(--siso-warn);
+}
+.siso-hud__chip.is-hot .siso-hud__bar i {
+  background: var(--siso-hot);
+}
+.siso-hud__ring {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.siso-hud__ring svg {
+  width: 15px;
+  height: 15px;
+  transform: rotate(-90deg);
+}
+.siso-hud__ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.siso-hud__track {
+  stroke: color-mix(in srgb, var(--color-muted-foreground) 22%, transparent);
+}
+.siso-hud__fill {
+  stroke: var(--siso-ok);
+  stroke-linecap: round;
+}
+.siso-hud__ring.is-warn .siso-hud__fill {
+  stroke: var(--siso-warn);
+}
+.siso-hud__ring.is-hot .siso-hud__fill {
+  stroke: var(--siso-hot);
+}
+.siso-hud__pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--floating-content-inset, 10px);
+  font-size: 11px;
+}
+.siso-hud__row {
+  white-space: nowrap;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.siso-hud__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+[data-siso-voice="listening"] {
+  color: var(--siso-voice);
+}
+@media (prefers-reduced-motion: reduce) {
+  .siso-hud__bar i {
+    transition: none;
+  }
+}

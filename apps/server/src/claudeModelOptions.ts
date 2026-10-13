@@ -15,12 +15,13 @@ import {
   resolveClaudeCatalogEffort,
   type ClaudeModelCatalog,
 } from "./provider/ClaudeModelCatalog.ts";
+import { sisoAutoCompactSetting } from "./siso/autoCompact.ts"; // siso: per-thread auto-compact
 
 export interface CompiledClaudeModelSelection {
   readonly apiModelId: string;
   readonly effort: string | undefined;
   readonly promptEffort: string | undefined;
-  readonly settings: Readonly<Record<string, boolean>>;
+  readonly settings: Readonly<Record<string, boolean | number>>;
   readonly queryIdentity: string;
 }
 
@@ -46,6 +47,7 @@ export function compileClaudeModelSelection(
     ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
     ...(typeof fastMode === "boolean" ? { fastMode } : {}),
     ...(isClaudeCatalogUltracodeEffort(resolvedEffort) ? { ultracode: true } : {}),
+    ...sisoAutoCompactSetting(selection), // siso: per-thread auto-compact
   };
   const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
   const promptEffort = resolvePromptInjectedEffort(capabilities, rawEffort) ?? undefined;

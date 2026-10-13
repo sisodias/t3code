@@ -149,6 +149,7 @@ import {
 import type { ThreadSyncPhase } from "../../threadSync";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerSurface } from "./ComposerSurface";
+import { SisoComposerHud } from "../../siso/ComposerHud"; // siso: composer HUD
 import {
   ComposerBannerStack,
   type ComposerBannerStackContent,
@@ -7727,6 +7728,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       </Tooltip>
                     </>
                   ) : null}
+                  <SisoComposerHud
+                    usage={activeContextWindow}
+                    provider={selectedProvider}
+                    instanceId={selectedInstanceId}
+                    model={selectedModel}
+                    modelOptions={composerModelOptions?.[selectedInstanceId]}
+                    target={composerDraftTarget}
+                    providers={providerStatuses}
+                    settings={settings}
+                    getPrompt={() => promptRef.current}
+                    setPrompt={setPromptFromTraits}
+                  />
+                  {/* siso: composer HUD (apps/web/src/siso/ComposerHud.tsx) */}
                   <ComposerFooterPrimaryActions
                     compact={isComposerResting || isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}

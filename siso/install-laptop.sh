@@ -4,7 +4,8 @@
 # build comes back with `install-laptop.sh laptop-<sha>`.
 set -eu
 export PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
-TAG=${1:-$(gh release list -R sisodias/siso-code -L 1 --json tagName -q '.[0].tagName')}
+# Only laptop-<sha> releases are builds; anything else on the repo (evidence, notes) is never picked.
+TAG=${1:-$(gh release list -R sisodias/siso-code -L 20 --json tagName -q '[.[] | select(.tagName | startswith("laptop-"))][0].tagName')}
 APP=~/.local/share/siso-code/app
 [ "$(cat $APP/t3/TAG 2>/dev/null)" = "$TAG" ] && { echo "already on $TAG"; exit 0; }
 tmp=$(mktemp -d)
