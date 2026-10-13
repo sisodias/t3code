@@ -16,4 +16,7 @@ Agent Base as the **SISO Code** module (Agent Base's `modules/siso-code`), besid
 
 ## Our edits to T3's files
 
-None yet.
+Each is marked `SISO:` in the file. On a merge conflict, keep theirs and redo ours.
+
+- `apps/web/src/components/sidebar/SidebarChrome.tsx` (`SidebarBrandMark`): "SISO" in place of the T3 wordmark.
+- `apps/web/src/branding.ts` (`APP_BASE_NAME`): "SISO Code" (window title, About).
