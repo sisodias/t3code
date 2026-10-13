@@ -225,13 +225,12 @@
     animation: none;
   }
 }
-.siso-org__threads-label {
-  margin: 10px 8px 0;
-  padding-top: 10px;
+.siso-org__threads {
+  margin: 10px 0 0;
+  padding-top: 6px;
   border-top: 1px solid var(--color-border, rgb(255 255 255 / 0.08));
-  color: var(--color-muted-foreground);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+}
+/* Folded: T3's thread shelves (the sidebar group right after the tree) are hidden. */
+.siso-org[data-threads-closed] + * {
+  display: none;
 }
