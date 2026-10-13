@@ -1,0 +1,43 @@
+/* SISO: our styles, loaded after T3's (siso/README.md). */
+.siso-org-nav {
+  position: relative;
+  flex: 0 0 auto;
+  height: 76px; /* Agent Zero's row */
+  overflow: hidden;
+  border-bottom: 1px solid var(--color-sidebar-border, rgb(255 255 255 / 0.08));
+}
+.siso-org-nav > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.siso-org-nav[data-open] {
+  height: 55vh;
+  min-height: 160px;
+  max-height: 85vh;
+  resize: vertical;
+}
+.siso-org-nav:not([data-open]) > iframe {
+  pointer-events: auto;
+}
+.siso-org-nav__toggle {
+  position: absolute;
+  top: 26px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  color: var(--color-muted-foreground, #9ca3af);
+  background: rgb(0 0 0 / 0.35);
+  transition: transform 0.15s;
+}
+.siso-org-nav__toggle:hover {
+  color: var(--color-foreground, #e5e7eb);
+}
+.siso-org-nav:not([data-open]) .siso-org-nav__toggle {
+  transform: rotate(-90deg);
+}
