@@ -998,7 +998,9 @@ export function makeClaudeQueryOptions(input: {
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
   const effectiveQuerySettings =
-    input.settings?.autoCompactWindow === undefined || input.settings.autoCompactWindow.length === 0
+    input.settings?.autoCompactWindow === undefined ||
+    input.settings.autoCompactWindow.length === 0 ||
+    compiledSelection.settings.autoCompactWindow !== undefined // siso: the thread's own auto-compact wins
       ? querySettings
       : ({
           ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),

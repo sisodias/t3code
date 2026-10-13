@@ -334,9 +334,8 @@ export function SisoOrgTree() {
   const zero = agents.find((a) => a.zero) ?? agents.find((a) => a.name === ZERO_NAME);
   const nav = workspaces.filter((w) => w.nav).toSorted((a, b) => a.order - b.order);
   const isNested = (w: SisoWorkspace) => !!w.parent && nav.some((p) => p.id === w.parent);
-  // A seat's own thread shows as the seat in the tree, never again in T3's thread list.
-  const seatThreads = agents.map((a) => seatThreadId(a, shells)).filter((id): id is string => !!id);
-  const looseThreads = shells.filter((t) => !t.archivedAt && !seatThreads.includes(t.id)).length;
+  // A seat's own thread shows as the seat in the tree and in T3's thread list too (Shaan, 14 Oct).
+  const looseThreads = shells.filter((t) => !t.archivedAt).length;
   const live = agents.filter(
     (a) =>
       a.navOwner &&
@@ -492,12 +491,6 @@ export function SisoOrgTree() {
           {nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}
         </div>
       </TreeLines>
-      {seatThreads.length > 0 && (
-        <style>
-          {seatThreads.map((id) => `[data-thread-item$="${CSS.escape(id)}"]`).join(",") +
-            "{display:none}"}
-        </style>
-      )}
       <div className="siso-org__threads">
         <CollapsibleSectionHeader
           expanded={threadsOpen}

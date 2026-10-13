@@ -15,6 +15,7 @@ import {
   normalizeModelSlug,
 } from "@t3tools/shared/model";
 import type { ReactNode } from "react";
+import { keepAutoCompact } from "../../siso/autoCompact"; // siso: per-thread auto-compact
 
 import type { DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities } from "../../providerModels";
@@ -146,10 +147,11 @@ export function getComposerProviderState(input: ComposerProviderStateInput): Com
   return {
     provider,
     promptEffort,
-    modelOptionsForDispatch: buildExplicitProviderOptionSelectionsFromDescriptors(
-      descriptors,
-      selections,
-    ),
+    modelOptionsForDispatch: keepAutoCompact(
+      provider,
+      modelOptions,
+      buildExplicitProviderOptionSelectionsFromDescriptors(descriptors, selections),
+    ), // siso: per-thread auto-compact
     ...(ultrathinkActive
       ? {
           composerFrameClassName: "ultrathink-frame",
