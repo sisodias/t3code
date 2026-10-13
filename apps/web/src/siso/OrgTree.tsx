@@ -10,6 +10,7 @@ import { useRouter } from "@tanstack/react-router";
 import { CommandId } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 
+import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { newProjectId } from "../lib/utils";
 import { readProjects, readThreadShells, useThreadShells, waitForThreadShell } from "../state/entities";
@@ -29,6 +30,8 @@ const BRANDS = new Set(["agent-base", "siso-agency", "halo"]);
 const CLOSED_BY_DEFAULT = new Set(["playground"]);
 const INFRA = new Set(["HEALTH", "EFFICIENCY", "ESTATE"]);
 const OPEN_KEY = "siso:org-open";
+const THREADS_KEY = "siso:threads-open";
+const ZERO_NAME = "Agent Zero";
 const soft = (hex: string, alpha = 0.55) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
   if (!m) return ZERO_LINE;
@@ -64,7 +67,6 @@ function useOpenAgent() {
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, { reportFailure: false });
-  const pin = useOrchestrationCommand(threadEnvironment.pin, { reportFailure: false });
   const handleNewThread = useNewThreadHandler();
   const router = useRouter();
   const busy = useRef(false);
@@ -109,7 +111,6 @@ function useOpenAgent() {
           if (shell && shell.title !== agent.name) {
             await updateMetadata({ environmentId, input: { threadId: shell.id, title: agent.name } });
           }
-          if (shell && !shell.pinnedAt) await pin({ environmentId, input: { threadId: shell.id } });
           await router.navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
           return;
         }
@@ -128,7 +129,7 @@ function useOpenAgent() {
         busy.current = false;
       }
     },
-    [environmentId, createProject, importThreads, updateMetadata, pin, handleNewThread, router],
+    [environmentId, createProject, importThreads, updateMetadata, handleNewThread, router],
   );
 }
 
@@ -233,6 +234,13 @@ export function SisoOrgTree() {
     }
   });
   const [active, setActive] = useState<string | null>(null);
+  // T3's threads fold under one "Threads" header like its Settled shelf; the agents live in the tree above (Shaan, 14 Oct:
+  // "why isn't the threads in a drop down like settled ... I've already got the agents connected up in my agent zero side nav").
+  const [threadsOpen, setThreadsOpen] = useState(() => localStorage.getItem(THREADS_KEY) !== "0");
+  const toggleThreads = () => {
+    localStorage.setItem(THREADS_KEY, threadsOpen ? "0" : "1");
+    setThreadsOpen(!threadsOpen);
+  };
   const shells = useThreadShells();
   if (!snap) return null;
   const { workspaces } = snap;
@@ -249,10 +257,14 @@ export function SisoOrgTree() {
     return "idle";
   };
   const agents = snap.agents.map((a) => (inT3(a) ? { ...a, row: "live", navOwner: true, navOffline: false, status: t3Status(a) } : a));
-  const zero = agents.find((a) => a.zero);
+  // Agent Zero handed to SISO Code comes back as a plain "t3" row; it still heads the tree.
+  const zero = agents.find((a) => a.zero) ?? agents.find((a) => a.name === ZERO_NAME);
   const nav = workspaces.filter((w) => w.nav).toSorted((a, b) => a.order - b.order);
   const isNested = (w: SisoWorkspace) => !!w.parent && nav.some((p) => p.id === w.parent);
-  const live = agents.filter((a) => a.navOwner && a.row === "live" && !a.zero && !INFRA.has(a.name.toUpperCase()));
+  // A seat's own thread shows as the seat in the tree, never again in T3's thread list.
+  const seatThreads = agents.map((a) => seatThreadId(a, shells)).filter((id): id is string => !!id);
+  const looseThreads = shells.filter((t) => !t.archivedAt && !seatThreads.includes(t.id)).length;
+  const live = agents.filter((a) => a.navOwner && a.row === "live" && !a.zero && a.name !== ZERO_NAME && !INFRA.has(a.name.toUpperCase()));
   const needs = agents.filter((a) => !a.zero && a.row === "live" && a.status === "needs").length;
   const ownersOf = (id: string) => {
     const own = live.filter((a) =>
@@ -357,7 +369,12 @@ export function SisoOrgTree() {
   };
 
   return (
-    <section className="siso-org" data-testid="siso-org-tree" aria-label="SISO agents">
+    <section
+      className="siso-org"
+      data-testid="siso-org-tree"
+      aria-label="SISO agents"
+      data-threads-closed={threadsOpen ? undefined : ""}
+    >
       <TreeLines>
         {zero && (
           <button
@@ -375,7 +392,14 @@ export function SisoOrgTree() {
         )}
         <div className="siso-org__workspaces">{nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}</div>
       </TreeLines>
-      <div className="siso-org__threads-label">Threads</div>
+      {seatThreads.length > 0 && (
+        <style>{seatThreads.map((id) => `[data-thread-item$="${CSS.escape(id)}"]`).join(",") + "{display:none}"}</style>
+      )}
+      <div className="siso-org__threads">
+        <CollapsibleSectionHeader expanded={threadsOpen} onClick={toggleThreads} tone="muted" data-testid="siso-threads-toggle">
+          {threadsOpen ? "Threads" : `Threads (${looseThreads})`}
+        </CollapsibleSectionHeader>
+      </div>
     </section>
   );
 }
