@@ -63,3 +63,30 @@ export const layerSisoTokensRoute = HttpRouter.add(
     );
   }),
 );
+
+/** SISO: the Servers page (apps/web/src/siso/ServersPage.tsx): Agent Base's live probe of every machine (health,
+    services, agents, tokens today). Relayed as is. */
+export const SISO_SERVERS_PATH = "/api/siso/servers";
+const AGENT_BASE_SERVERS = `${process.env.SISO_AGENT_BASE_URL ?? "http://127.0.0.1:5401"}/api/servers`;
+
+export const layerSisoServersRoute = HttpRouter.add(
+  "GET",
+  SISO_SERVERS_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+    if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationReadScope)) {
+      return reply(401, { error: "Not signed in to this environment." });
+    }
+    const httpClient = yield* HttpClient.HttpClient;
+    return yield* httpClient.get(AGENT_BASE_SERVERS).pipe(
+      Effect.flatMap((response) => response.json),
+      Effect.map((body) => reply(200, body)),
+      Effect.timeout(Duration.seconds(20)),
+      Effect.orElseSucceed(() =>
+        reply(502, { error: "Agent Base is not answering on 127.0.0.1:5401." }),
+      ),
+    );
+  }),
+);

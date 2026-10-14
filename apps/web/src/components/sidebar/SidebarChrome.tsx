@@ -1,4 +1,4 @@
-import { ArrowLeftIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, ChartNoAxesColumnIcon, ServerIcon, SettingsIcon } from "lucide-react"; // siso: ServerIcon
 import type { ReactNode } from "react";
 import { memo, useCallback } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
@@ -236,6 +236,12 @@ export const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label="Usage"
             onClick={handleUsageClick}
           />
+          <SidebarUtilityItem
+            icon={<ServerIcon />}
+            label="Servers"
+            onClick={() => void navigate({ to: "/siso/servers" })}
+          />
+          {/* siso: Servers page (apps/web/src/siso/ServersPage.tsx) */}
         </>
       )}
       <SidebarUpdatePill />
