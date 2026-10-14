@@ -35,3 +35,31 @@ export const layerSisoUsageRoute = HttpRouter.add(
     );
   }),
 );
+
+/** SISO: token spend for the Usage page's spend panel (apps/web/src/siso/SpendPanel.tsx): Agent Base's scan of every
+    login's transcripts (totals today, week, month and all time; per login and model; 30 days; hour of day). Relayed
+    as is, like the usage route above. */
+export const SISO_TOKENS_PATH = "/api/siso/tokens";
+const AGENT_BASE_TOKENS = `${process.env.SISO_AGENT_BASE_URL ?? "http://127.0.0.1:5401"}/api/tokens`;
+
+export const layerSisoTokensRoute = HttpRouter.add(
+  "GET",
+  SISO_TOKENS_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const session = yield* auth.authenticateHttpRequest(request).pipe(Effect.option);
+    if (session._tag === "None" || !session.value.scopes.includes(AuthOrchestrationReadScope)) {
+      return reply(401, { error: "Not signed in to this environment." });
+    }
+    const httpClient = yield* HttpClient.HttpClient;
+    return yield* httpClient.get(AGENT_BASE_TOKENS).pipe(
+      Effect.flatMap((response) => response.json),
+      Effect.map((body) => reply(200, body)),
+      Effect.timeout(Duration.seconds(30)),
+      Effect.orElseSucceed(() =>
+        reply(502, { error: "Agent Base is not answering on 127.0.0.1:5401." }),
+      ),
+    );
+  }),
+);
