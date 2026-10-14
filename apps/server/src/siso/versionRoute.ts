@@ -12,15 +12,55 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 
 /** SISO: the sidebar's version chip. GET says which laptop build is installed (the TAG file siso/install-laptop.sh
-    writes beside dist/) and how many commits main is ahead of it; POST runs siso/update.sh detached (its own session, so
-    the launchd restart it ends with does not take it down) and the page reloads once the new build answers. A dev server
-    has no TAG, so the chip stays hidden there. */
+    writes beside dist/), how many commits main is ahead of it, and the last update's progress (update-status.json,
+    written by siso/update.sh at each step). POST runs siso/update.sh detached (its own session, so the launchd restart
+    it ends with does not take it down); the chip follows the status and reloads once the new build answers. A dev
+    server has no TAG, so the chip stays hidden there. */
 export const SISO_VERSION_PATH = "/api/siso/version";
 export const SISO_UPDATE_PATH = "/api/siso/update";
 const REPO =
   process.env.SISO_CODE_REPO ??
   NodePath.join(NodeOS.homedir(), "SISO_Workspace/SISO_Agency/apps/siso-internal-labs/siso-code");
-const LOG = NodePath.join(NodeOS.homedir(), ".local/state/siso-code/update.log");
+// SISO_CODE_STATE moves these for a headless test server (siso/update.sh reads the same variable).
+const STATE =
+  process.env.SISO_CODE_STATE ?? NodePath.join(NodeOS.homedir(), ".local/state/siso-code");
+const LOG = NodePath.join(STATE, "update.log");
+const STATUS = NodePath.join(STATE, "update-status.json");
+
+export type SisoUpdateStatus = {
+  readonly state: "running" | "done" | "failed";
+  readonly phase: string;
+  readonly from: string | null;
+  readonly to: string | null;
+  readonly startedAt: number;
+  readonly at: number;
+  readonly detail: string | null;
+};
+
+/** Marks a fresh run as starting, unless one is running (a status stuck on running for 40 minutes is a dead run). */
+const markStarting = () => {
+  const running = readStatus();
+  const now = Date.now();
+  if (running?.state === "running" && now - running.at < 40 * 60_000) return;
+  const status: SisoUpdateStatus = {
+    state: "running",
+    phase: "starting",
+    from: installedTag(),
+    to: null,
+    startedAt: now,
+    at: now,
+    detail: null,
+  };
+  NodeFS.writeFileSync(STATUS, JSON.stringify(status));
+};
+
+const readStatus = (): SisoUpdateStatus | null => {
+  try {
+    return JSON.parse(NodeFS.readFileSync(STATUS, "utf8")) as SisoUpdateStatus;
+  } catch {
+    return null;
+  }
+};
 const GH_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
 
 const installedTag = () => {
@@ -78,7 +118,12 @@ export const layerSisoVersionRoute = HttpRouter.add(
       return reply(401, { error: "Not signed in." });
     const tag = installedTag();
     const sha = tag?.replace(/^laptop-/, "") ?? null;
-    return reply(200, { tag, sha, behind: sha ? yield* behindMain(sha) : null });
+    return reply(200, {
+      tag,
+      sha,
+      behind: sha ? yield* behindMain(sha) : null,
+      update: readStatus(),
+    });
   }),
 );
 
@@ -91,6 +136,7 @@ export const layerSisoUpdateRoute = HttpRouter.add(
     }
     if (!installedTag()) return reply(409, { error: "Not a laptop build." });
     NodeFS.mkdirSync(NodePath.dirname(LOG), { recursive: true });
+    markStarting();
     const out = NodeFS.openSync(LOG, "a");
     NodeChildProcess.spawn("/bin/zsh", [NodePath.join(REPO, "siso/update.sh")], {
       detached: true,
