@@ -10,6 +10,28 @@ pages on 5401 redirect here (AB #184); the slot port (5411/5412) still serves th
 Rule: new code lives in `apps/web/src/siso/` and `apps/server/src/siso/`; T3's files get only `// siso:` mount lines, so
 `siso/sync-upstream.sh` merges stay clean. New pages are routes under `/siso/*` mounted from one line in T3's router.
 
+## Inventory of the old app (14 Oct, headless, build v216 on slot 5411)
+
+Screenshots: `~/SISO_Workspace/_data/agent-base/shots/old/<name>.png` (not in git). The old UI needs two shims to render
+headless: an `Origin: http://127.0.0.1:5401` header, and `pages: []` on the t3 seat rows of `/api/agents`, whose absence
+crashes it.
+
+| Screen (shot)                                                                 | What it shows                                                           | Verdict                                        |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------- |
+| Agent Base space (`agent-base`)                                               | org tree side nav, chat with a seat                                     | merged: org chart and T3 threads (ported)      |
+| Usage / Tokens (`tokens`, `stats`)                                            | limit cards per login, today's spend, 30-day trend, hour of day, totals | **keep, B1** (stats tab is the same page)      |
+| Servers (`servers`)                                                           | machines probed over ssh: load, memory, disk, services, agents, tokens  | **keep, B3**                                   |
+| Tasks (`tasks`)                                                               | Agent Zero's task tree: open roots, needs you, went live                | **keep, B4**                                   |
+| Agent Zero's org card (`agent-zero-card`)                                     | goals, timeline, needs, announcements                                   | **keep, B2**                                   |
+| Voice (`voice`)                                                               | dictation calendar, history, stats, dictionary, settings                | **keep, B8** (5401 stays its API)              |
+| Rolodex (`rolodex`)                                                           | people by level, gaps to fill                                           | **keep, B7**                                   |
+| Questions (`questions`)                                                       | empty placeholder for what agents ask                                   | merge into the needs-you bell, B5              |
+| Estate, Library (`estate`, `library`)                                         | World / Library / Register; catalogue of docs, built, live, works       | keep later as one Library page (B10)           |
+| Communications, Agency (`communications`)                                     | WhatsApp chats and people                                               | stays in Agent Base (private data); not ported |
+| Org chart tab (`orgchart`)                                                    | the full org chart                                                      | drop: the sidebar org chart                    |
+| Browser (`browser`)                                                           | web tabs beside agents                                                  | drop: T3's Browser panel                       |
+| SISO Code, Agents Hub, App Factory (`siso-code`, `agents-hub`, `app-factory`) | a link and two placeholders                                             | drop: hubs get their own sites                 |
+
 ## Next, in order
 
 | #   | What                                                                                                                                    | AB source                                                                             | Target                                                                   |
