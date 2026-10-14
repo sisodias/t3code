@@ -472,6 +472,14 @@ function layerTest(input: {
   readonly scopeCloseReached?: Deferred.Deferred<void>;
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
+  /** siso: replaces the single-adapter registry (a test can swap the instance's adapter). */
+  readonly adapterRegistry?: (
+    state: Ref.Ref<TestProviderRuntimeState>,
+  ) => Layer.Layer<
+    ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+    never,
+    McpProviderSessions.McpProviderSessions
+  >;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -481,29 +489,33 @@ function layerTest(input: {
         : input.failReleaseEventWrites
           ? layerFailingReleaseEventSink
           : layerTestEventSink;
-  const layerRegistry = Layer.unwrap(
-    makeProviderAdapter(input.state, {
-      failEventStream: input.failEventStream ?? false,
-      ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
-      ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
-      ...(input.beforeOpen === undefined ? {} : { beforeOpen: input.beforeOpen }),
-      ...(input.hasPendingBackgroundWork === undefined
-        ? {}
-        : { hasPendingBackgroundWork: input.hasPendingBackgroundWork }),
-      ...(input.hasPendingBackgroundWorkForThread === undefined
-        ? {}
-        : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
-      ...(input.hangSessionScopeClose === undefined
-        ? {}
-        : { hangSessionScopeClose: input.hangSessionScopeClose }),
-      ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
-      ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
-      ...(input.spawnBeforeOpen === undefined ? {} : { spawnBeforeOpen: input.spawnBeforeOpen }),
-      ...(input.scopeCloseReached === undefined
-        ? {}
-        : { scopeCloseReached: input.scopeCloseReached }),
-    }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
-  );
+  const layerRegistry = input.adapterRegistry
+    ? input.adapterRegistry(input.state)
+    : Layer.unwrap(
+        makeProviderAdapter(input.state, {
+          failEventStream: input.failEventStream ?? false,
+          ...(input.capabilities === undefined ? {} : { capabilities: input.capabilities }),
+          ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
+          ...(input.beforeOpen === undefined ? {} : { beforeOpen: input.beforeOpen }),
+          ...(input.hasPendingBackgroundWork === undefined
+            ? {}
+            : { hasPendingBackgroundWork: input.hasPendingBackgroundWork }),
+          ...(input.hasPendingBackgroundWorkForThread === undefined
+            ? {}
+            : { hasPendingBackgroundWorkForThread: input.hasPendingBackgroundWorkForThread }),
+          ...(input.hangSessionScopeClose === undefined
+            ? {}
+            : { hangSessionScopeClose: input.hangSessionScopeClose }),
+          ...(input.startTurn === undefined ? {} : { startTurn: input.startTurn }),
+          ...(input.beforeUnload === undefined ? {} : { beforeUnload: input.beforeUnload }),
+          ...(input.spawnBeforeOpen === undefined
+            ? {}
+            : { spawnBeforeOpen: input.spawnBeforeOpen }),
+          ...(input.scopeCloseReached === undefined
+            ? {}
+            : { scopeCloseReached: input.scopeCloseReached }),
+        }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
+      );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined
       ? layerTestMcpRegistry
@@ -923,6 +935,62 @@ it.effect("ProviderSessionManagerV2 closes every live session for a provider ins
         layerTest({
           state,
           idleTimeoutMs: 60_000,
+        }),
+      ),
+    );
+  }),
+);
+
+// siso: TOKENS, 14 Oct: a Claude instance's new auto-compact point never reached a thread whose session was open.
+it.effect("ProviderSessionManagerV2 reopens an idle session after its instance is rebuilt", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const rebuilt = yield* Ref.make(false);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-rebuilt-instance");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      yield* open;
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 1);
+
+      yield* Ref.set(rebuilt, true);
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          adapterRegistry: (state) =>
+            Layer.effect(
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+              Effect.gen(function* () {
+                const before = yield* makeProviderAdapter(state);
+                const after = yield* makeProviderAdapter(state);
+                return ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+                  get: () => Ref.get(rebuilt).pipe(Effect.map((r) => (r ? after : before))),
+                  list: () => Effect.succeed([before.instanceId]),
+                });
+              }),
+            ),
         }),
       ),
     );
