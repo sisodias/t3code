@@ -31,7 +31,11 @@ import * as ServerHttp from "./http.ts";
 import { layerSisoVoiceRoute } from "./siso/voiceRoute.ts"; // siso: composer mic
 import { layerSisoUpdateRoute, layerSisoVersionRoute } from "./siso/versionRoute.ts"; // siso: version chip
 import { layerSisoUsageRoute } from "./siso/usageRoute.ts"; // siso: plans in the context hover
-import { layerSisoSeatRoute, layerSisoSeatTaskRoute } from "./siso/seatRoute.ts"; // siso: seat page
+import {
+  layerSisoHubsRoute,
+  layerSisoSeatRoute,
+  layerSisoSeatTaskRoute,
+} from "./siso/seatRoute.ts"; // siso: seat page
 import { layerSisoCompactRoute } from "./siso/compactRoute.ts"; // siso: self-compact
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
@@ -718,6 +722,7 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoUsageRoute, // siso: plans in the context hover (apps/server/src/siso/usageRoute.ts)
     layerSisoSeatRoute, // siso: seat page (apps/server/src/siso/seatRoute.ts)
     layerSisoSeatTaskRoute, // siso: seat page add task
+    layerSisoHubsRoute, // siso: hub board on ECOSYSTEM's seat page
     layerSisoCompactRoute, // siso: a seat compacts itself (apps/server/src/siso/compactRoute.ts)
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
