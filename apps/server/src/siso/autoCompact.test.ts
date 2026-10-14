@@ -60,3 +60,21 @@ describe("opt-in auto-compact", () => {
     expect(sisoAutoCompactQuerySettings(undefined, undefined, undefined)).toBeUndefined();
   });
 });
+
+describe("Haiku auto-compact", () => {
+  it("compacts Haiku at 100k unless the thread set its own point", () => {
+    const haiku = (options: NonNullable<ModelSelection["options"]>): ModelSelection => ({
+      ...selection(options),
+      model: "claude-haiku-4-5",
+    });
+    expect(compileClaudeModelSelection(haiku([])).settings).toMatchObject({
+      autoCompactWindow: 100_000,
+    });
+    expect(
+      compileClaudeModelSelection(haiku([{ id: "autoCompactWindow", value: "200000" }])).settings,
+    ).toMatchObject({ autoCompactWindow: 200_000 });
+    expect(compileClaudeModelSelection(selection([])).settings).not.toHaveProperty(
+      "autoCompactWindow",
+    );
+  });
+});
