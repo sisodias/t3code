@@ -2,6 +2,17 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 14 Oct, 10:45 (AGENT-BASE)
+
+- Merged: #34 Claude auto-compacts at 250k by default on every login (Haiku 100k; Haiku sub-agents cannot get their
+  own point: one window per CLI process, see the PR); #35 a send never goes quiet (Still sending after 15 s, Message
+  not sent + Retry/Copy); #36 the Update chip follows each step (update-status.json) and says Updated/failed.
+- Send lag measured from the live DB (6 h, 182 sends): ack p50 10 ms / p95 291 ms; send -> provider turn p50 1.3 s /
+  p95 26.4 s. Half the slow ones wait for their own thread's previous git checkpoint, the rest for the Claude CLI
+  spawn under swap: load, which the mini move addresses (`.agents/adr/0001-seats-on-the-mini.md`).
+- LAWBOOK registered in SISO Ecosystem (backup `registry-before-lawbook.json`).
+- Queued behind the mini: phone access (T3 mobile app / pairing over Tailscale only).
+
 ## 14 Oct, midday (AGENT-BASE)
 
 - Merged: #18/#19 plans in the context hover; #21 seat page (brief, task board, log, threads, seats under it);
