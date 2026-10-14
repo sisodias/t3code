@@ -19,6 +19,7 @@ import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { composerFloatingLayerProps } from "../components/chat/composerEventScope";
 import { AUTO_COMPACT_PRESETS, readAutoCompact, withAutoCompact } from "./autoCompact";
+import { SisoPlans } from "./PlansCard";
 
 type Tone = "ok" | "warn" | "hot";
 const toneOf = (pct: number): Tone => (pct >= 80 ? "hot" : pct >= 60 ? "warn" : "ok");
@@ -114,7 +115,7 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
         side="top"
         align="end"
         padding="none"
-        width="md"
+        width="lg"
       >
         <div className="siso-hud__pop">
           <div className="siso-hud__row">
@@ -162,6 +163,11 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
           {isClaude ? (
             <div className="siso-hud__muted">Applies from this thread's next turn.</div>
           ) : null}
+          <SisoPlans
+            provider={props.provider}
+            instanceId={props.instanceId}
+            settings={props.settings}
+          />
         </div>
       </PopoverPopup>
     </Popover>
