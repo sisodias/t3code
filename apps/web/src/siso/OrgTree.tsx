@@ -50,6 +50,7 @@ import {
   type SisoStatus,
   type SisoWorkspace,
 } from "./agentBase";
+import { SeatPageLink } from "./SeatPage";
 
 const ZERO_LINE = "rgba(34, 211, 238, 0.5)";
 const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate" | "library"> = {
@@ -494,6 +495,7 @@ export function SisoOrgTree() {
           </span>
           <b>{a.name}</b>
           <Machine a={a} />
+          <SeatPageLink name={a.name} />
           <Fold a={a} />
         </button>
         {opened[seatKey(a)] && seatThreads(a, st, line)}
@@ -521,6 +523,7 @@ export function SisoOrgTree() {
               <Logo w={w} tree={tree} parent={parentTree} color={parentColor} />
             </span>
             <span className="siso-org__ws-name">{w.name}</span>
+            <SeatPageLink name={a.name} />
             <Fold a={a} />
           </button>
           {opened[seatKey(a)] && seatThreads(a, tree, line)}
@@ -593,6 +596,7 @@ export function SisoOrgTree() {
                 <AgentFace {...faceFor(zero)} size={34} />
               </span>
               <b>Agent Zero</b>
+              <SeatPageLink name={zero.name} />
               {needs > 0 && (
                 <span className="siso-org__needs" title={`${needs} need you`}>
                   {needs}

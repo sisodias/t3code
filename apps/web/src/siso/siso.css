@@ -545,3 +545,24 @@ html:not(.dark) {
 .siso-plan__track i.is-hot {
   background: rgb(255 128 147 / 0.85);
 }
+
+/* SISO: the seat-page link in an org chart row (SeatPage.tsx), shown while the row is hovered or focused. */
+.siso-org__page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border-radius: 5px;
+  color: var(--color-muted-foreground);
+  opacity: 0;
+}
+:is(.siso-org__owner, .siso-org__ws-row, .siso-org__zero):is(:hover, :focus-within)
+  .siso-org__page {
+  opacity: 1;
+}
+.siso-org__page:hover {
+  color: var(--color-foreground);
+  background: rgb(255 255 255 / 0.08);
+}

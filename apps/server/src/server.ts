@@ -31,6 +31,7 @@ import * as ServerHttp from "./http.ts";
 import { layerSisoVoiceRoute } from "./siso/voiceRoute.ts"; // siso: composer mic
 import { layerSisoUpdateRoute, layerSisoVersionRoute } from "./siso/versionRoute.ts"; // siso: version chip
 import { layerSisoUsageRoute } from "./siso/usageRoute.ts"; // siso: plans in the context hover
+import { layerSisoSeatRoute, layerSisoSeatTaskRoute } from "./siso/seatRoute.ts"; // siso: seat page
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
@@ -714,6 +715,8 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoVersionRoute, // siso: version chip (apps/server/src/siso/versionRoute.ts)
     layerSisoUpdateRoute, // siso: version chip Update
     layerSisoUsageRoute, // siso: plans in the context hover (apps/server/src/siso/usageRoute.ts)
+    layerSisoSeatRoute, // siso: seat page (apps/server/src/siso/seatRoute.ts)
+    layerSisoSeatTaskRoute, // siso: seat page add task
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     DeviceHubProxy.layer,
