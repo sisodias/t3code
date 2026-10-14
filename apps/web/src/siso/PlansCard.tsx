@@ -63,6 +63,16 @@ function LimitBar({ label, w }: { label: string; w: Window }) {
   }
   const pct = Math.min(100, Math.max(0, Math.round(w.used_pct)));
   const left = until(w.resets_at);
+  // The window rolled over since the last reading: the old number no longer says anything.
+  if (w.resets_at && !left) {
+    return (
+      <div className="siso-plan__bar">
+        <span>{label}</span>
+        <span className="siso-plan__track" />
+        <span className="siso-hud__muted">reset, no reading since</span>
+      </div>
+    );
+  }
   return (
     <div className="siso-plan__bar">
       <span>{label}</span>
@@ -75,7 +85,7 @@ function LimitBar({ label, w }: { label: string; w: Window }) {
       <span className="tabular-nums">
         {pct}%
         <span className="siso-hud__muted">
-          {left ? ` · ${left}` : w.resets_at ? " · reset since" : ""}
+          {left ? ` · ${left}` : ""}
           {w.stale ? " · old" : ""}
         </span>
       </span>
@@ -114,11 +124,32 @@ export function SisoPlans(props: {
   const isMine = (l: ClaudeLogin) =>
     mine !== null &&
     (trim(l.profile) === mine || (mine === "~/.claude" && trim(l.profile).endsWith("/.claude")));
-  const logins = (usage.claude ?? []).toSorted((a, b) => Number(isMine(b)) - Number(isMine(a)));
+  // The thread's own login first, then logins with a live reading, then the ones gone quiet.
+  const quiet = (l: ClaudeLogin) => Number(!!l.five_hour?.stale && !!l.seven_day?.stale);
+  const logins = (usage.claude ?? []).toSorted(
+    (a, b) => Number(isMine(b)) - Number(isMine(a)) || quiet(a) - quiet(b),
+  );
   const codexLeft = usage.codex?.left?.[0];
+  const codexMine = props.provider === "codex";
+  const codex =
+    typeof codexLeft === "number" ? (
+      <div className={`siso-plan${codexMine ? " is-mine" : ""}`}>
+        <div className="siso-hud__row">
+          <span className="siso-plan__name">Codex</span>
+          <span className="tabular-nums">
+            {Math.round(codexLeft).toLocaleString()} credits left
+            <span className="siso-hud__muted">
+              {codexMine ? " · this thread" : ""}
+              {until(usage.codex?.reset) ? ` · ${until(usage.codex?.reset)}` : ""}
+            </span>
+          </span>
+        </div>
+      </div>
+    ) : null;
   return (
     <div className="siso-plans" data-testid="siso-plans">
       <b>Plans</b>
+      {codexMine ? codex : null}
       {logins.map((l) => (
         <div key={l.login} className={`siso-plan${isMine(l) ? " is-mine" : ""}`}>
           <div className="siso-hud__row">
@@ -129,19 +160,7 @@ export function SisoPlans(props: {
           <LimitBar label="Weekly" w={l.seven_day ?? null} />
         </div>
       ))}
-      {typeof codexLeft === "number" ? (
-        <div className={`siso-plan${props.provider === "codex" ? " is-mine" : ""}`}>
-          <div className="siso-hud__row">
-            <span className="siso-plan__name">Codex</span>
-            <span className="tabular-nums">
-              {Math.round(codexLeft).toLocaleString()} credits left
-              {until(usage.codex?.reset) ? (
-                <span className="siso-hud__muted">{` · ${until(usage.codex?.reset)}`}</span>
-              ) : null}
-            </span>
-          </div>
-        </div>
-      ) : null}
+      {codexMine ? null : codex}
     </div>
   );
 }
