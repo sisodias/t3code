@@ -286,7 +286,8 @@ export const DEFAULT_BROWSER_RECORDING_FRAME_RATE: BrowserRecordingFrameRate = 3
  */
 export const BrowserLinkTarget = Schema.Literals(["system", "app"]);
 export type BrowserLinkTarget = typeof BrowserLinkTarget.Type;
-export const DEFAULT_BROWSER_LINK_TARGET: BrowserLinkTarget = "system";
+// siso: links open in the in-app browser by default (Shaan, 14 Oct); upstream defaults to "system".
+export const DEFAULT_BROWSER_LINK_TARGET: BrowserLinkTarget = "app";
 
 export const LoadBalancingWeights = Schema.Record(
   TrimmedNonEmptyString,
