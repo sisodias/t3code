@@ -23,6 +23,8 @@ export type SisoAgent = {
   cwd?: string | null;
   /** The Claude session the seat runs (siso-host's, or the one it handed to SISO Code). */
   session?: string | null;
+  /** The SISO Code thread pinned as the seat (t3-seats.json `thread`); opened before anything else. */
+  thread?: string | null;
   host?: { state?: string } | null;
   machine?: string | null;
   machineKey?: string | null;
@@ -98,7 +100,11 @@ const FACE_STATUS: Record<SisoStatus, FaceStatus> = {
 /** Agent Base's faceFor: the face package's props for one agent. */
 export function faceFor(a: SisoAgent) {
   const tool = (a.tool ?? "").toLowerCase();
-  const family = tool.includes("codex") ? ("codex" as const) : tool.includes("claude") ? ("claude" as const) : undefined;
+  const family = tool.includes("codex")
+    ? ("codex" as const)
+    : tool.includes("claude")
+      ? ("claude" as const)
+      : undefined;
   return {
     name: a.name,
     ...(a.project ? { project: a.project } : {}),

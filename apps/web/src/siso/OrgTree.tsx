@@ -88,11 +88,18 @@ const markOf = (a: SisoAgent) => (a.navOffline ? "offline" : a.status);
 
 /** A seat whose siso-host still runs it: SISO Code must not resume the same Claude session beside it (two writers). */
 const hostLive = (a: SisoAgent) => a.row === "live" && a.host?.state === "live";
-/** The T3 thread that carries a seat's Claude session: T3's importer names it import:<instance>:<session>. */
+/** The thread pinned as the seat (Agent Base's t3-seats.json `thread`, Shaan's pick), when it still exists. */
+const pinnedThreadId = (
+  a: SisoAgent,
+  shells: ReadonlyArray<{ id: string; archivedAt?: unknown }>,
+) => (a.thread ? shells.find((t) => !t.archivedAt && t.id === a.thread)?.id : undefined);
+/** The T3 thread that is a seat: its pinned thread, else the one carrying its Claude session (T3's importer names it
+ * import:<instance>:<session>). */
 const seatThreadId = (a: SisoAgent, shells: ReadonlyArray<{ id: string; archivedAt?: unknown }>) =>
-  a.session ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id : undefined;
+  pinnedThreadId(a, shells) ??
+  (a.session ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id : undefined);
 
-/** Opening a seat opens its own conversation here. A seat already handed to SISO Code opens its thread; a seat whose host
+/** Opening a seat opens its own conversation here. A pinned thread opens straight away (no import, no new thread). A seat already handed to SISO Code opens its thread; a seat whose host
  * has stopped is adopted first (T3 imports its Claude session, the thread is named and pinned as the seat); a seat still
  * running under siso-host opens its project, as before, until it is handed over (siso-agent-zero bin/seat-to-t3). */
 function useOpenAgent() {
@@ -107,8 +114,20 @@ function useOpenAgent() {
   const busy = useRef(false);
   return useCallback(
     async (agent: SisoAgent) => {
+      if (!environmentId) return;
+      const pinned = pinnedThreadId(
+        agent,
+        readThreadShells().filter((t) => t.environmentId === environmentId),
+      );
+      if (pinned) {
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(environmentId, pinned as never)),
+        });
+        return;
+      }
       const root = agent.cwd ? trim(agent.cwd) : "";
-      if (!environmentId || !root || busy.current) return;
+      if (!root || busy.current) return;
       busy.current = true;
       try {
         let projectId = readProjects().find(
