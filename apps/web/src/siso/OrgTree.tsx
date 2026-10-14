@@ -64,6 +64,23 @@ const CLOSED_BY_DEFAULT = new Set(["library", "playground"]);
 const INFRA = new Set(["HEALTH", "EFFICIENCY", "ESTATE"]);
 const OPEN_KEY = "siso:org-open";
 const THREADS_KEY = "siso:threads-open";
+const ORG_KEY = "siso:org-chart-open";
+type RunShell = {
+  latestRun?: { status?: string } | null;
+  hasPendingApprovals?: boolean;
+  hasPendingUserInput?: boolean;
+};
+/** A sub-agent's thread belongs to the thread that spawned it, not to a seat's folder. */
+const isChild = (t: { lineage?: { relationshipToParent?: string | null } | null }) =>
+  t.lineage?.relationshipToParent === "subagent";
+/** What a SISO Code thread is doing right now, in the tree's words: working, needs you, failed or idle. */
+const runStatus = (t: RunShell): SisoStatus => {
+  if (t.hasPendingApprovals || t.hasPendingUserInput) return "needs";
+  const run = t.latestRun?.status;
+  if (run === "running" || run === "starting" || run === "queued") return "working";
+  if (run === "failed") return "failed";
+  return "idle";
+};
 const ZERO_NAME = "Agent Zero";
 const soft = (hex: string, alpha = 0.55) => {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
@@ -332,6 +349,14 @@ export function SisoOrgTree() {
     setThreadsOpen(!threadsOpen);
   };
   const shells = useThreadShells();
+  const router = useRouter();
+  // The org chart folds under its own header like Threads and Settled (Shaan, 14 Oct: "it should have its own drop-down
+  // called org chart").
+  const [orgOpen, setOrgOpen] = useState(() => localStorage.getItem(ORG_KEY) !== "0");
+  const toggleOrg = () => {
+    localStorage.setItem(ORG_KEY, orgOpen ? "0" : "1");
+    setOrgOpen(!orgOpen);
+  };
   if (!snap) return null;
   const { workspaces } = snap;
   // A seat handed to SISO Code has no siso-host any more: it stays in the tree from its thread here, with T3's run state.
@@ -339,13 +364,26 @@ export function SisoOrgTree() {
   const inT3 = (a: SisoAgent) => a.row === "t3" || (!hostLive(a) && !!seatThreadId(a, shells));
   const t3Status = (a: SisoAgent): SisoStatus => {
     const t = shells.find((x) => x.id === seatThreadId(a, shells));
-    if (!t) return a.status;
-    if (t.hasPendingApprovals || t.hasPendingUserInput) return "needs";
-    const run = t.latestRun?.status;
-    if (run === "running" || run === "starting" || run === "queued") return "working";
-    if (run === "failed") return "failed";
-    return "idle";
+    return t ? runStatus(t) : a.status;
   };
+  // A seat is a folder of its project's other threads (Shaan, 14 Oct: "inside Halo any threads and stuff that shows up
+  // will show up there"). Sub-agent threads stay with their parent, not here.
+  const projects = readProjects();
+  const threadsOf = (a: SisoAgent) => {
+    const root = a.cwd ? trim(a.cwd) : "";
+    if (!root) return [];
+    const ids = new Set(projects.filter((p) => trim(p.workspaceRoot) === root).map((p) => p.id));
+    const own = seatThreadId(a, shells);
+    return shells
+      .filter((t) => ids.has(t.projectId) && !t.archivedAt && t.id !== own && !isChild(t))
+      .toSorted((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+      .slice(0, 8);
+  };
+  const goThread = (t: (typeof shells)[number]) =>
+    void router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(scopeThreadRef(t.environmentId, t.id)),
+    });
   const agents = snap.agents.map((a) =>
     inT3(a) ? { ...a, row: "live", navOwner: true, navOffline: false, status: t3Status(a) } : a,
   );
@@ -362,6 +400,9 @@ export function SisoOrgTree() {
       !a.zero &&
       a.name !== ZERO_NAME &&
       !INFRA.has(a.name.toUpperCase()),
+  );
+  const zeroSeats = agents.filter(
+    (a) => a !== zero && a.workspace === "zero" && a.row === "live" && a.navOwner,
   );
   const needs = agents.filter((a) => !a.zero && a.row === "live" && a.status === "needs").length;
   const ownersOf = (id: string) => {
@@ -387,20 +428,114 @@ export function SisoOrgTree() {
       return next;
     });
 
+  /** A seat's threads, folded under it: each with its own live state. */
+  const seatThreads = (a: SisoAgent, tree: string, line: string): ReactNode => {
+    const ts = threadsOf(a);
+    if (!ts.length) return null;
+    return (
+      <div className="siso-org__kids siso-org__seat-threads">
+        {ts.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className="siso-org__thread"
+            title={t.title}
+            onClick={() => goThread(t)}
+          >
+            <span
+              className={`siso-org__dot is-${runStatus(t)}`}
+              data-tree-parent={tree}
+              data-tree-color={line}
+            />
+            <span className="siso-org__thread-title">{t.title}</span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+  const seatKey = (a: SisoAgent) => `seat:${a.name}`;
+  const Fold = ({ a }: { a: SisoAgent }) => {
+    if (!threadsOf(a).length) return null;
+    const isOpen = !!opened[seatKey(a)];
+    return (
+      <span
+        role="button"
+        tabIndex={0}
+        className="siso-org__fold"
+        aria-expanded={isOpen}
+        title={isOpen ? "Hide its threads" : `${threadsOf(a).length} threads`}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggle(seatKey(a), isOpen);
+        }}
+      >
+        {isOpen ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
+      </span>
+    );
+  };
+  /** One seat: its face with a live ring, its name, and (opened) its threads. */
+  const seat = (a: SisoAgent, tree: string, line: string): ReactNode => {
+    const st = `a:${a.id}`;
+    return (
+      <Fragment key={a.id}>
+        <button
+          type="button"
+          className={`siso-org__owner${active === a.id ? " is-active" : ""}${a.navOffline ? " is-offline" : ""}`}
+          title={a.cwd ?? a.name}
+          onClick={() => open(a)}
+        >
+          <span
+            className={`siso-org__ring is-${markOf(a)}`}
+            data-tree-id={st}
+            data-tree-parent={tree}
+            data-tree-color={line}
+          >
+            <AgentFace {...faceFor(a)} size={20} />
+          </span>
+          <b>{a.name}</b>
+          <Machine a={a} />
+          <Fold a={a} />
+        </button>
+        {opened[seatKey(a)] && seatThreads(a, st, line)}
+      </Fragment>
+    );
+  };
+
   const node = (w: SisoWorkspace, parentTree: string, parentColor: string): ReactNode => {
     const kids = nav.filter((k) => k.parent === w.id);
     const owners = ownersOf(w.id);
     const tree = `w:${w.id}`;
     const line = soft(w.color);
+    // A group with one seat is the seat: HALO is the HALO agent, not "HALO > HALO" (Agent Zero's org design, 14 Oct).
+    if (kids.length === 0 && owners.length === 1) {
+      const a = owners[0]!;
+      return (
+        <div className="siso-org__ws" key={w.id} style={{ "--ws-color": w.color } as CSSProperties}>
+          <button
+            type="button"
+            className={`siso-org__ws-row${active === a.id ? " is-active" : ""}`}
+            title={a.cwd ?? a.name}
+            onClick={() => open(a)}
+          >
+            <span className={`siso-org__ring is-${markOf(a)}`}>
+              <Logo w={w} tree={tree} parent={parentTree} color={parentColor} />
+            </span>
+            <span className="siso-org__ws-name">{w.name}</span>
+            <Fold a={a} />
+          </button>
+          {opened[seatKey(a)] && seatThreads(a, tree, line)}
+        </div>
+      );
+    }
     const isOpen = opened[w.id] ?? !CLOSED_BY_DEFAULT.has(w.id);
     const has = kids.length > 0 || owners.length > 0;
     const working = workingIn(w.id);
-    const busy = owners.filter(
-      (a) => !a.navOffline && ["working", "needs", "failed"].includes(markOf(a)),
-    );
-    const idle = owners
-      .filter((a) => !busy.includes(a))
-      .toSorted((x, y) => Number(!!x.navOffline) - Number(!!y.navOffline));
+    // Busy seats first, so what is moving is at the top of its group.
+    const rank = (a: SisoAgent) =>
+      a.navOffline
+        ? 3
+        : (({ needs: 0, working: 1, failed: 1 } as Record<string, number>)[markOf(a)] ?? 2);
+    const seats = owners.toSorted((x, y) => rank(x) - rank(y));
     return (
       <div className="siso-org__ws" key={w.id} style={{ "--ws-color": w.color } as CSSProperties}>
         <button
@@ -420,59 +555,7 @@ export function SisoOrgTree() {
         </button>
         {isOpen && has && (
           <div className="siso-org__kids">
-            {busy.map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`siso-org__owner${active === a.id ? " is-active" : ""}`}
-                title={a.cwd ?? a.name}
-                onClick={() => open(a)}
-              >
-                <span
-                  className={`siso-org__ring is-${markOf(a)}`}
-                  data-tree-parent={tree}
-                  data-tree-color={line}
-                >
-                  <AgentFace {...faceFor(a)} size={20} />
-                </span>
-                <b>{a.name}</b>
-                <Machine a={a} />
-              </button>
-            ))}
-            {idle.length > 0 && (
-              <div className="siso-org__idle">
-                <span
-                  className={`siso-org__idle-faces${idle.length >= 3 ? " is-grid" : ""}`}
-                  aria-hidden
-                  data-tree-parent={tree}
-                  data-tree-color={line}
-                >
-                  {idle.slice(0, 4).map((a) => (
-                    <AgentFace key={a.id} {...faceFor(a)} size={18} />
-                  ))}
-                </span>
-                <span className="siso-org__idle-names">
-                  {idle.map((a, i) => (
-                    <Fragment key={a.id}>
-                      {i > 0 && ", "}
-                      <button
-                        type="button"
-                        className={
-                          [active === a.id && "is-active", a.navOffline && "is-offline"]
-                            .filter(Boolean)
-                            .join(" ") || undefined
-                        }
-                        title={a.navOffline ? `${a.name} is stopped` : (a.cwd ?? a.name)}
-                        onClick={() => open(a)}
-                      >
-                        {a.name}
-                        <Machine a={a} />
-                      </button>
-                    </Fragment>
-                  ))}
-                </span>
-              </div>
-            )}
+            {seats.map((a) => seat(a, tree, line))}
             {kids.map((k) => node(k, tree, line))}
           </div>
         )}
@@ -487,29 +570,45 @@ export function SisoOrgTree() {
       aria-label="SISO agents"
       data-threads-closed={threadsOpen ? undefined : ""}
     >
-      <TreeLines>
-        {zero && (
-          <button
-            type="button"
-            className={`siso-org__zero${active === zero.id ? " is-active" : ""}`}
-            onClick={() => open(zero)}
-            title={zero.cwd ?? "Agent Zero"}
-          >
-            <span className={`siso-org__ring is-${markOf(zero)}`} data-tree-id="zero">
-              <AgentFace {...faceFor(zero)} size={34} />
-            </span>
-            <b>Agent Zero</b>
-            {needs > 0 && (
-              <span className="siso-org__needs" title={`${needs} need you`}>
-                {needs}
+      <div className="siso-org__section">
+        <CollapsibleSectionHeader
+          expanded={orgOpen}
+          onClick={toggleOrg}
+          tone="muted"
+          data-testid="siso-org-toggle"
+        >
+          {orgOpen || needs === 0 ? "Org chart" : `Org chart (${needs} need you)`}
+        </CollapsibleSectionHeader>
+      </div>
+      {orgOpen && (
+        <TreeLines>
+          {zero && (
+            <button
+              type="button"
+              className={`siso-org__zero${active === zero.id ? " is-active" : ""}`}
+              onClick={() => open(zero)}
+              title={zero.cwd ?? "Agent Zero"}
+            >
+              <span className={`siso-org__ring is-${markOf(zero)}`} data-tree-id="zero">
+                <AgentFace {...faceFor(zero)} size={34} />
               </span>
-            )}
-          </button>
-        )}
-        <div className="siso-org__workspaces">
-          {nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}
-        </div>
-      </TreeLines>
+              <b>Agent Zero</b>
+              {needs > 0 && (
+                <span className="siso-org__needs" title={`${needs} need you`}>
+                  {needs}
+                </span>
+              )}
+            </button>
+          )}
+          {/* Agent Zero's own owners (the estate) sit directly under it. */}
+          {zeroSeats.length > 0 && (
+            <div className="siso-org__kids">{zeroSeats.map((a) => seat(a, "zero", ZERO_LINE))}</div>
+          )}
+          <div className="siso-org__workspaces">
+            {nav.filter((w) => !isNested(w)).map((w) => node(w, "zero", ZERO_LINE))}
+          </div>
+        </TreeLines>
+      )}
       <div className="siso-org__threads">
         <CollapsibleSectionHeader
           expanded={threadsOpen}

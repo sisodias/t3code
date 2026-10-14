@@ -230,6 +230,79 @@
   padding-top: 6px;
   border-top: 1px solid var(--color-border, rgb(255 255 255 / 0.08));
 }
+.siso-org__section {
+  margin: 0 0 6px;
+}
+.siso-org__owner.is-offline {
+  opacity: 0.55;
+}
+/* A seat folds its threads: the chevron toggles them, the row opens the seat. */
+.siso-org__fold {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--color-muted-foreground);
+}
+.siso-org__fold:hover {
+  background: color-mix(in srgb, var(--ws-color, #888) 18%, transparent);
+  color: var(--color-foreground);
+}
+.siso-org__seat-threads {
+  margin-left: 10px;
+}
+.siso-org__thread {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px 3px 0;
+  border-radius: 6px;
+  color: var(--color-muted-foreground);
+  font-size: 12px;
+  text-align: left;
+}
+.siso-org__thread:hover {
+  background: color-mix(in srgb, var(--ws-color, #888) 10%, transparent);
+  color: var(--color-foreground);
+}
+.siso-org__thread-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.siso-org__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.22);
+}
+.siso-org__dot.is-working {
+  background: #38bdf8;
+  box-shadow: 0 0 6px #38bdf8;
+  animation: siso-dot-pulse 1.4s ease-in-out infinite;
+}
+.siso-org__dot.is-needs {
+  background: #f0b03f;
+  box-shadow: 0 0 6px rgb(240 176 63 / 0.7);
+}
+.siso-org__dot.is-failed {
+  background: #ef5b4c;
+}
+@keyframes siso-dot-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .siso-org__dot.is-working {
+    animation: none;
+  }
+}
 /* Folded: T3's thread shelves (the sidebar group right after the tree) are hidden. */
 .siso-org[data-threads-closed] + * {
   display: none;
