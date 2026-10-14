@@ -1,48 +1,74 @@
 # What comes over from Agent Base
 
 Shaan, 14 Oct: "figure out what stuff from our original system we bring in over to T3 code considering this fork is now
-our new SISO code that we own". Agent Base is `siso-internal-labs-agent-base` (AB below); its node on 127.0.0.1:5401
-stays the data source. Each row is **in T3** (T3 already does it, keep theirs), **ported**, **building** (a branch is
-on it), **to port**, or **drop**. Targets are new files under `apps/web/src/siso/` (web) or `apps/server/src/siso/`.
+our new SISO code that we own" and "see what other UIs we have on our old SISO agent base ... figure out how to move it
+into our SISO folder so when we get new merges it doesn't fuck all this up". Agent Base is `siso-internal-labs-agent-base`
+(AB below). Its node on 127.0.0.1:5401 stays the data source until a feature is ported; the server reads it and relays it
+under `/api/siso/*`, so remote clients work (AB answers loopback only, with one allowed origin). Its web UI is retired:
+pages on 5401 redirect here (AB #184); the slot port (5411/5412) still serves the old screens.
 
-## To port, by how often Shaan uses it
+Rule: new code lives in `apps/web/src/siso/` and `apps/server/src/siso/`; T3's files get only `// siso:` mount lines, so
+`siso/sync-upstream.sh` merges stay clean. New pages are routes under `/siso/*` mounted from one line in T3's router.
 
-| #   | Feature                                                                      | Why                                                                                                       | AB source                                                                       | Target                                         |
-| --- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 1   | Org tree: the registry's shape (Agent Zero, HALO, SISO Agency, Library shut) | He opens every seat from it, all day                                                                      | `apps/web/src/components/Sidebar.tsx`                                           | `siso/OrgTree.tsx` (siso/org-library)          |
-| 2   | Composer HUD: context %, 5-hour and weekly limits                            | He watches limits before every big ask                                                                    | `apps/web/src/components/Hud.tsx`, `/api/agents` row `hud`                      | building: siso/nav-orb-context                 |
-| 3   | Auto-compact point you can set                                               | He asked for it 13 Oct; AB has no control, only the host's 30% default (`services/host/src/host.ts:1134`) | none in the web                                                                 | building: siso/nav-orb-context                 |
-| 4   | Voice button (talk, hear back)                                               | His main way to give long asks                                                                            | `components/VoiceSpace.tsx`, `/api/voice/transcribe`, `/api/voice/speak` (Groq) | building: siso/nav-orb-context                 |
-| 5   | Lit orb border on the composer and right-hand card                           | "the highlighted beam around the edge"                                                                    | AB's beam styles                                                                | building: siso/nav-orb-context                 |
-| 6   | Spend and accounts popover (each plan's 5h/week, today's spend)              | Which login to use next                                                                                   | `SpendPanel.tsx`, `SpendChip.tsx`, `/api/spend`, `/api/tokens`                  | `siso/AccountsPopover.tsx`                     |
-| 7   | Needs-you bell (a seat waiting on him)                                       | Where his attention goes next                                                                             | `AgentBell.tsx`, `NotificationBell.tsx`, `/api/agents/:id/notifications`        | `siso/NeedsBell.tsx`                           |
-| 8   | A seat's pages (console cards it posted)                                     | His report URLs live there                                                                                | `/api/agents` row `pages`                                                       | `siso/SeatPages.tsx` in the right panel        |
-| 9   | Tasks (Agent Zero's task list, tell)                                         | Hand work to Agent Zero from the app                                                                      | `TasksPage.tsx`, `/api/a0/tasks`, `/api/a0/tell`                                | `siso/Tasks.tsx`; agents reach it by MCP later |
-| 10  | Right panel: announcements, recent output                                    | Once a day at most                                                                                        | `App.tsx:863-941`, `/api/announcements`                                         | `siso/RightPanel.tsx`, after 8 and 9           |
+## Next, in order
+
+| #   | What                                                                                                                                    | AB source                                                                             | Target                                                                   |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| A   | **Seat page**: the seat's own thread, every thread it spun up (sub-agents by lineage, threads it launched over MCP), the seats under it | `AgentZeroPage.tsx` (team), `SubagentsPopover.tsx`                                    | `siso/SeatPage.tsx` at `/siso/seat/$name`; `server siso/launchedBy.ts`   |
+| B1  | **Tokens**: spend per login today/week/month, limits, models                                                                            | `TokensSpace.tsx` (404 lines), `/api/tokens`, `/api/usage`                            | `siso/TokensPage.tsx` at `/siso/tokens`                                  |
+| B2  | **Agent Zero dashboard**: goals, timeline, needs, tasks, announcements, servers                                                         | `AgentZeroPage.tsx`, `widgets/*`, `/api/hub/a0`, `/api/announcements`, `/api/servers` | `siso/ZeroPage.tsx` at `/siso/zero`                                      |
+| B3  | **Servers**: machine health, agents and tokens per machine                                                                              | `ServersSpace.tsx` (398), `/api/servers`                                              | `siso/ServersPage.tsx` at `/siso/servers`                                |
+| B4  | **Tasks**: Agent Zero's list, detail, tell                                                                                              | `TasksPage.tsx` (201), `/api/a0/tasks` (+SSE), `/api/a0/tell`                         | `siso/TasksPage.tsx`; agents reach it by MCP later                       |
+| B5  | **Needs-you bell**: a seat waiting on him                                                                                               | `AgentBell.tsx`, `NotificationBell.tsx`                                               | merge into the org chart's needs-you state and T3's own pending-approval |
+| B6  | **Group / project dashboard**                                                                                                           | `OrgPage.tsx` (243), `ProjectDashboard.tsx`, `/api/org/project/:id`                   | `siso/GroupPage.tsx`, opened from a group row in the org chart           |
+| B7  | **Rolodex**: people and their projects                                                                                                  | `RolodexSpace.tsx`, `/api/rolodex`                                                    | `siso/RolodexPage.tsx`                                                   |
+| B8  | **Voice page**: dictation history, stats, dictionary                                                                                    | `VoiceSpace.tsx`, `@siso/voice`, `/api/voice/*`                                       | `siso/VoicePage.tsx` (the composer mic is already here)                  |
+| B9  | Retire AB's app: its launcher and icon open SISO Code; archive, do not delete                                                           | `apps/desktop` (SISO OS.app)                                                          | AB repo `_archive/`; icon swap                                           |
+
+Each page gets a link in the sidebar footer (beside Settings) and a command-palette entry.
+
+### A, the seat page: what T3 records and what we add
+
+- Sub-agents: T3 sets `lineage.parentThreadId` with `relationshipToParent: "subagent"` (and `"fork"` for forks); the
+  client shell has `lineage`. T3's right panel already lists them ("Previous agents", `ThreadRelationshipsControl.tsx`),
+  for one thread; the seat page lists them for the seat and its folder.
+- Threads a seat launched: `t3_thread_launch` and `create_threads` record only `createdBy: "agent"`, `creationSource:
+"mcp"`; the caller is on the first message (`senderThreadId`) or a parent timeline record, not on the child. The page
+  reads the launch record from the server: `apps/server/src/siso/launchedBy.ts` answers `GET /api/siso/launched?thread=`
+  from those existing records (first message `senderThreadId`, `thread.created.record`), so nothing is guessed.
+- Seats under it: from the org chart (Agent Zero: ESTATE).
+- Opened from the seat's row in the org chart (an icon on hover). Each entry: face/title, live state, last activity, opens.
 
 ## Ported
 
-| Feature                                          | AB source                               | Here                                               |
-| ------------------------------------------------ | --------------------------------------- | -------------------------------------------------- |
-| Org tree with faces, logos and lines             | `Sidebar.tsx`, `packages/siso-side-nav` | `siso/OrgTree.tsx`                                 |
-| Faces and living icons                           | `packages/halo-face`                    | `siso/halo-face/` (vendored)                       |
-| Opening a seat opens its own Claude conversation | AB chat over `/chat/:id/ws`             | `siso/OrgTree.tsx` `useOpenAgent`                  |
-| SISO name and mark                               | AB brand                                | `branding.ts`, `SidebarChrome.tsx` (`SISO:` lines) |
+| Feature                                                          | AB source                                | Here                                                        |
+| ---------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
+| Org chart: flat shape, live state, seats as folders, own section | `Sidebar.tsx`, `packages/siso-side-nav`  | `siso/OrgTree.tsx` (#16)                                    |
+| Clicking a seat opens its pinned thread                          | AB chat over `/chat/:id/ws`              | `siso/OrgTree.tsx` `useOpenAgent` (#13)                     |
+| Composer HUD: context %, 5-hour and weekly limits, mic           | `Hud.tsx`, `/api/voice/transcribe`       | `siso/ComposerHud.tsx` (#12)                                |
+| Settable auto-compact point; nothing compacts unless asked       | none in AB                               | `siso/autoCompact.ts` (#12, #14)                            |
+| Halo rim on the composer and details card                        | AB's halo-rim                            | `siso/siso.css` (#12)                                       |
+| Every plan's 5-hour/weekly usage in the context hover            | `TokensSpace.tsx` LimitBar, `/api/usage` | `siso/PlansCard.tsx`, `server siso/usageRoute.ts` (#18)     |
+| Version chip with one-click Update                               | `UpdateToast.tsx`                        | `siso/VersionChip.tsx`, `server siso/versionRoute.ts` (#15) |
+| Faces and living icons                                           | `packages/halo-face`                     | `siso/halo-face/` (vendored)                                |
 
 ## Already in T3 (keep theirs)
 
-| Feature                                 | Why T3's wins                                                                                |
-| --------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Chat and composer                       | T3's turns, diffs, checkpoints and model/effort pickers are better than AB's `ChatView.tsx`  |
-| Thread list, pinned and settled shelves | T3's shelves; AB's pins (`services/node/src/agent-pins.ts`, unused since 30 Sep) add nothing |
-| Terminal                                | T3's terminal drawer replaces AB's herdr panes for the threads it runs                       |
-| Command palette, settings, keybindings  | AB has none (its `CommandBar.tsx` is never imported)                                         |
-| Remote reach (phone, other machines)    | T3's pairing, tunnel and mobile app                                                          |
+| Feature                                                 | Why T3's wins                                                                               |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Chat and composer, checkpoints, turn dividers           | T3's turns, diffs, checkpoints and pickers beat AB's `ChatView.tsx`                         |
+| Thread list, pins, settled; starred page                | T3's shelves and pins cover AB's `StarredPage.tsx` and agent pins                           |
+| Terminal, web tab                                       | T3's terminal drawer and Browser panel replace AB's herdr panes and `Browser.tsx`           |
+| Command palette, settings, keybindings, history buttons | AB's `CommandBar.tsx` is never imported                                                     |
+| Remote reach (phone, other machines)                    | T3's pairing, tunnel and mobile app                                                         |
+| Sub-agents of one thread                                | T3's right panel lists them (`ThreadRelationshipsControl.tsx`); AB's `SubagentsPopover.tsx` |
 
 ## Drop
 
-| Feature                                                                     | Why                                                                           |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Herdr terminal panes as the chat (`packages/siso-terminal`, `/term/:id/ws`) | A seat handed to SISO Code runs here; herdr stays only until nothing calls it |
-| AB's own chat page (`ChatView.tsx`)                                         | T3's thread view replaces it                                                  |
-| Iframe of AB's nav                                                          | Replaced by the native tree (`siso/_archive/OrgNav.tsx`)                      |
+| Feature                                                              | Why                                                                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Herdr panes as the chat (`packages/siso-terminal`, `/term/:id/ws`)   | Seats run as SISO Code threads now                                    |
+| AB's chat page, move-to menu, recent output                          | T3's thread view; moving a thread between models is T3's model picker |
+| AB's org chart tab and tour (`OrgChart.tsx`, `OrgTour.tsx`)          | The sidebar org chart is the one org chart                            |
+| Fleet stats (`StatsPage.tsx`), `GroupDashboard.tsx` (never imported) | Folded into Servers and the group page                                |
+| Iframe of AB's nav                                                   | Replaced by the native tree (`siso/_archive/OrgNav.tsx`)              |
