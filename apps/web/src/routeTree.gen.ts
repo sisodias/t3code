@@ -37,6 +37,7 @@ import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatSisoSeatSeatRouteImport } from './routes/_chat.siso.seat.$seat'
+import { Route as ChatSisoGroupGroupRouteImport } from './routes/_chat.siso.group.$group'
 
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
@@ -179,6 +180,11 @@ const ChatSisoSeatSeatRoute = ChatSisoSeatSeatRouteImport.update({
   path: '/siso/seat/$seat',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSisoGroupGroupRoute = ChatSisoGroupGroupRouteImport.update({
+  id: '/siso/group/$group',
+  path: '/siso/group/$group',
+  getParentRoute: () => ChatRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof ChatIndexRoute
@@ -207,6 +213,7 @@ export interface FileRoutesByFullPath {
   '/settings/storage': typeof SettingsStorageRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
 export interface FileRoutesByTo {
@@ -236,6 +243,7 @@ export interface FileRoutesByTo {
   '/': typeof ChatIndexRoute
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
 export interface FileRoutesById {
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/_chat/': typeof ChatIndexRoute
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
+  '/_chat/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/_chat/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
 export interface FileRouteTypes {
@@ -298,6 +307,7 @@ export interface FileRouteTypes {
     | '/settings/storage'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/siso/group/$group'
     | '/siso/seat/$seat'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -327,6 +337,7 @@ export interface FileRouteTypes {
     | '/'
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
+    | '/siso/group/$group'
     | '/siso/seat/$seat'
   id:
     | '__root__'
@@ -357,6 +368,7 @@ export interface FileRouteTypes {
     | '/_chat/'
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
+    | '/_chat/siso/group/$group'
     | '/_chat/siso/seat/$seat'
   fileRoutesById: FileRoutesById
 }
@@ -569,6 +581,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatSisoSeatSeatRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/siso/group/$group': {
+      id: '/_chat/siso/group/$group'
+      path: '/siso/group/$group'
+      fullPath: '/siso/group/$group'
+      preLoaderRoute: typeof ChatSisoGroupGroupRouteImport
+      parentRoute: typeof ChatRoute
+    }
   }
 }
 
@@ -578,6 +597,7 @@ interface ChatRouteChildren {
   ChatIndexRoute: typeof ChatIndexRoute
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
+  ChatSisoGroupGroupRoute: typeof ChatSisoGroupGroupRoute
   ChatSisoSeatSeatRoute: typeof ChatSisoSeatSeatRoute
 }
 
@@ -587,6 +607,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatIndexRoute: ChatIndexRoute,
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
+  ChatSisoGroupGroupRoute: ChatSisoGroupGroupRoute,
   ChatSisoSeatSeatRoute: ChatSisoSeatSeatRoute,
 }
 

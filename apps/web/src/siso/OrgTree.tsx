@@ -50,6 +50,7 @@ import {
   type SisoStatus,
   type SisoWorkspace,
 } from "./agentBase";
+import { GroupPageLink } from "./GroupPage";
 import { SeatPageLink } from "./SeatPage";
 
 const ZERO_LINE = "rgba(34, 211, 238, 0.5)";
@@ -539,11 +540,14 @@ export function SisoOrgTree() {
     const isOpen = opened[w.id] ?? !CLOSED_BY_DEFAULT.has(w.id);
     const has = kids.length > 0 || owners.length > 0;
     const working = workingIn(w.id);
-    // Busy seats first, so what is moving is at the top of its group.
+    // The head leads; then busy seats, so what is moving is at the top of its group.
+    const head = w.owner?.toUpperCase();
     const rank = (a: SisoAgent) =>
-      a.navOffline
-        ? 3
-        : (({ needs: 0, working: 1, failed: 1 } as Record<string, number>)[markOf(a)] ?? 2);
+      a.name.toUpperCase() === head
+        ? -1
+        : a.navOffline
+          ? 3
+          : (({ needs: 0, working: 1, failed: 1 } as Record<string, number>)[markOf(a)] ?? 2);
     const seats = owners.toSorted((x, y) => rank(x) - rank(y));
     return (
       <div className="siso-org__ws" key={w.id} style={{ "--ws-color": w.color } as CSSProperties}>
@@ -555,6 +559,7 @@ export function SisoOrgTree() {
         >
           <Logo w={w} tree={tree} parent={parentTree} color={parentColor} />
           <span className="siso-org__ws-name">{w.name}</span>
+          {owners.length > 1 && <GroupPageLink id={w.id} name={w.name} />}
           {working > 0 && (
             <span className="siso-org__working" title={`${working} working`}>
               {working}
