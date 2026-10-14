@@ -66,7 +66,8 @@ const FOLDER_ICON: Record<string, "rolodex" | "web" | "estate" | "library"> = {
 const BRANDS = new Set(["agent-base", "siso-agency", "halo"]);
 // Shaan works almost only in HALO and SISO Agency; the Library (Research, Playground, PEOPLE-GRAPH, AGENTS-HUB) starts shut.
 const CLOSED_BY_DEFAULT = new Set(["library", "playground"]);
-const INFRA = new Set(["HEALTH", "EFFICIENCY", "ESTATE"]);
+// ESTATE is a seat again, in the Agent Infrastructure folder with CAMS-LAPTOP and TOKENS (Shaan, 14 Oct ~20:10).
+const INFRA = new Set(["HEALTH", "EFFICIENCY"]);
 const OPEN_KEY = "siso:org-open";
 const THREADS_KEY = "siso:threads-open";
 const ORG_KEY = "siso:org-chart-open";
