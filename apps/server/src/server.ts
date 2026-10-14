@@ -42,6 +42,7 @@ import {
   layerSisoSeatTaskRoute,
 } from "./siso/seatRoute.ts"; // siso: seat page
 import { layerSisoCompactRoute } from "./siso/compactRoute.ts"; // siso: self-compact
+import { layerSisoPagesRoute } from "./siso/pagesRoute.ts"; // siso: console pages on threads
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
@@ -732,6 +733,7 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoHubsRoute, // siso: hub board on ECOSYSTEM's seat page
     layerSisoSeatHostsRoute, // siso: seats that run on the Mac mini
     layerSisoCompactRoute, // siso: a seat compacts itself (apps/server/src/siso/compactRoute.ts)
+    layerSisoPagesRoute, // siso: console pages on threads and seat pages (apps/server/src/siso/pagesRoute.ts)
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     DeviceHubProxy.layer,
