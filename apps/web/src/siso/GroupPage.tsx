@@ -28,11 +28,16 @@ export function GroupPageLink({ id, name }: { id: string; name: string }) {
   );
 }
 
-const headline = (brief: string | null) =>
-  brief
-    ?.split("\n")
-    .map((l) => l.replace(/^#+\s*/, "").trim())
-    .find((l) => l.length > 0) ?? null;
+/** The brief's one-line job: the first line under "## The job", else its first plain line (no title, comment or
+    "**Label:**" line), without markdown marks. */
+const headline = (brief: string | null) => {
+  if (!brief) return null;
+  const lines = brief.split("\n").map((l) => l.trim());
+  const job = lines.findIndex((l) => /^##\s+the job/i.test(l));
+  const plain = (l: string) => l.length > 0 && !/^(#|<!--|\*\*[^*]+:\*\*)/.test(l);
+  const line = (job >= 0 ? lines.slice(job + 1) : lines).find(plain);
+  return line?.replace(/\*\*|`/g, "") ?? null;
+};
 
 function SeatCard({ agent, head }: { agent: SisoAgent; head: boolean }) {
   const navigate = useNavigate();
