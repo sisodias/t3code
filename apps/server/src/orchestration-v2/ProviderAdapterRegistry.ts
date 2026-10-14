@@ -79,6 +79,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
   ProviderAdapterRegistryV2,
   Effect.gen(function* () {
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    // siso: one wrapper per live instance, so a session can tell its instance was rebuilt by identity
+    // (ProviderSessionManager's `openedBy`).
+    const wrappers = new WeakMap<object, ProviderAdapter.ProviderAdapterV2["Service"]>();
     return ProviderAdapterRegistryV2.of({
       get: (instanceId) =>
         instances.getInstance(instanceId).pipe(
@@ -88,7 +91,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
             const adapter = instance.orchestrationAdapter;
             const auth = instance.auth;
             if (!auth) return Effect.succeed(adapter);
-            return Effect.succeed({
+            const known = wrappers.get(instance);
+            if (known) return Effect.succeed(known);
+            const wrapper: ProviderAdapter.ProviderAdapterV2["Service"] = {
               ...adapter,
               openSession: (input) => {
                 const open = Effect.gen(function* () {
@@ -134,7 +139,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
                   ),
                 );
               },
-            } satisfies ProviderAdapter.ProviderAdapterV2["Service"]);
+            };
+            wrappers.set(instance, wrapper);
+            return Effect.succeed(wrapper);
           }),
         ),
       list: () =>

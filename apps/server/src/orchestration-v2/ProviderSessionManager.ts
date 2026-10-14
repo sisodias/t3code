@@ -212,6 +212,8 @@ interface LiveSessionEntry {
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
   readonly supportsMultipleProviderThreads: boolean;
   readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  /** siso: the instance's adapter that opened this session; a settings change replaces it in the registry. */
+  readonly openedBy: unknown;
   readonly exposedRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
   readonly eventSubscribers: Ref.Ref<
     ReadonlyMap<number, Queue.Queue<ProviderSessionEventSignal, Cause.Done>>
@@ -2047,6 +2049,22 @@ export const layerWithOptions = (
                 }
               }
               const key = sessionKey(input.providerSessionId);
+              // siso: an idle session whose instance was rebuilt (its settings changed: auto-compact point, launch
+              // args...) still runs the old adapter's settings. Release it so this turn opens on the current
+              // adapter; the provider resumes the same conversation.
+              const live = (yield* Ref.get(sessions)).get(key);
+              if (live !== undefined && live.busyTurns.size === 0) {
+                const current = yield* registry
+                  .get(live.runtime.instanceId)
+                  .pipe(Effect.orElseSucceed(() => live.openedBy));
+                if (current !== live.openedBy) {
+                  yield* releaseEntry({
+                    providerSessionId: input.providerSessionId,
+                    reason: "manual_shutdown",
+                    detail: "Provider instance settings changed.",
+                  });
+                }
+              }
               const existing = (yield* Ref.get(sessions)).get(key);
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);
@@ -2172,6 +2190,7 @@ export const layerWithOptions = (
                   runtime.providerSession.capabilities.sessions
                     .supportsMultipleProviderThreadsPerSession,
                 runtime,
+                openedBy: adapter, // siso:
                 exposedRuntime,
                 eventSubscribers,
                 requestEventPermit: yield* Semaphore.make(1),
