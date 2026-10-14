@@ -65,15 +65,17 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
   const instanceConfig = instance?.config as
     | { autoCompact?: boolean; autoCompactWindow?: string }
     | undefined;
-  const instanceOn = instanceConfig?.autoCompact === true;
+  const instanceOn = instanceConfig?.autoCompact !== false;
   const instanceWindow = Number(instanceConfig?.autoCompactWindow ?? "");
   const threadWindow = readAutoCompact(props.modelOptions);
-  // Off unless the instance's switch is on or the thread set its own point (apps/server/src/siso/autoCompact.ts).
+  // On at 250k unless the instance's switch is off; a thread's own point wins (apps/server/src/siso/autoCompact.ts).
   // Haiku threads compact at 100k unless they set their own point (server: SISO_HAIKU_AUTO_COMPACT).
   const haikuWindow = threadWindow === null && /haiku/i.test(props.model) ? 100_000 : null;
   const autoOn = instanceOn || threadWindow !== null || haikuWindow !== null;
   const compactAt =
-    threadWindow ?? haikuWindow ?? (instanceOn && instanceWindow > 0 ? instanceWindow : null);
+    threadWindow ??
+    haikuWindow ??
+    (instanceOn ? (instanceWindow > 0 ? instanceWindow : 250_000) : null);
   const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   const persistInstance = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
   const setInstance = (patch: { autoCompact?: boolean; autoCompactWindow?: string }) => {
@@ -189,7 +191,7 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
                 disabled={!canManage}
                 onClick={() => setInstance({ autoCompactWindow: "" })}
               >
-                Claude's
+                250k
               </Button>
               {AUTO_COMPACT_PRESETS.map((tokens) => (
                 <Button

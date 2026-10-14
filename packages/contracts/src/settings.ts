@@ -708,9 +708,9 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
-    // siso: auto-compact is opt-in; off, only the Compact button compacts
+    // siso: auto-compact is on at 250k for every Claude login; off, only the Compact button compacts
     autoCompact: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.withDecodingDefault(Effect.succeed(true)),
       Schema.annotateKey({
         title: "Auto-compact",
         description:
@@ -724,8 +724,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Auto-compact after",
-        description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
+        description: "Compact after 100,000 to 1,000,000 tokens. Leave empty for 250,000.", // siso: 250k default
         providerSettingsForm: {
           placeholder: "e.g. 300000",
           clearWhenEmpty: "omit",

@@ -34,7 +34,7 @@ describe("per-thread auto-compact", () => {
   });
 });
 
-describe("opt-in auto-compact", () => {
+describe("default-on auto-compact", () => {
   const off = { autoCompact: false, autoCompactWindow: "330000" };
   const on = { autoCompact: true, autoCompactWindow: "330000" };
 
@@ -46,6 +46,12 @@ describe("opt-in auto-compact", () => {
       autoCompactWindow: 330_000,
       autoCompactEnabled: true,
     });
+  });
+
+  it("compacts at 250k when the login sets no point", () => {
+    expect(
+      sisoAutoCompactQuerySettings({}, { autoCompact: true, autoCompactWindow: "" }, undefined),
+    ).toEqual({ autoCompactWindow: 250_000, autoCompactEnabled: true });
   });
 
   it("turns it on at the thread's own point, which beats the instance's", () => {

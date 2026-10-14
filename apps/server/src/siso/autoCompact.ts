@@ -25,9 +25,13 @@ export function sisoAutoCompactSetting(selection: ModelSelection): { autoCompact
   return window === undefined ? {} : { autoCompactWindow: window };
 }
 
-/** SISO: whether Claude compacts on its own. Off unless the instance's "Auto-compact" is on or the thread set its
-    own point (both are points Shaan chose); when off, only the Compact button compacts. The instance's
-    "Auto-compact after" is the point when on, else Claude's default. Settings that are a file path pass through. */
+/** Shaan: Opus and Sonnet threads compact at 250k unless the login or the thread sets another point. */
+export const SISO_DEFAULT_AUTO_COMPACT = 250_000;
+
+/** SISO: whether Claude compacts on its own, and where. On unless the instance's "Auto-compact" is off; the thread's
+    own point turns it on regardless. The point is the thread's, else the instance's "Auto-compact after", else
+    {@link SISO_DEFAULT_AUTO_COMPACT}. When off, only the Compact button compacts. File-path settings pass through.
+    One window per Claude process: sub-agents inherit it, clamped to their own model's window (no per-model env). */
 export function sisoAutoCompactQuerySettings<S extends object>(
   querySettings: string | S | undefined,
   instance: { readonly autoCompact: boolean; readonly autoCompactWindow: string } | undefined,
@@ -35,8 +39,13 @@ export function sisoAutoCompactQuerySettings<S extends object>(
 ): string | S | undefined {
   if (instance === undefined || typeof querySettings === "string") return querySettings;
   const instanceWindow =
-    instance.autoCompactWindow.length > 0 && threadWindow === undefined
-      ? { autoCompactWindow: Number(instance.autoCompactWindow) }
+    threadWindow === undefined
+      ? {
+          autoCompactWindow:
+            instance.autoCompactWindow.length > 0
+              ? Number(instance.autoCompactWindow)
+              : SISO_DEFAULT_AUTO_COMPACT,
+        }
       : {};
   return {
     ...querySettings,
