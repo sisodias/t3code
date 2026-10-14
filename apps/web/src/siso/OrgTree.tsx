@@ -412,7 +412,13 @@ export function SisoOrgTree() {
         ? unplaced(a, workspaces) || navHome(a.workspace, workspaces) === id
         : navHome(a.workspace, workspaces) === id,
     );
-    const roots = own.filter((a) => !own.some((p) => p.id === a.navParentId));
+    // The group's head (its workspace owner) leads; the rest keep the seat file's order (t3-seats.json).
+    const head = workspaces.find((w) => w.id === id)?.owner?.toUpperCase();
+    const roots = own
+      .filter((a) => !own.some((p) => p.id === a.navParentId))
+      .toSorted(
+        (a, b) => Number(b.name.toUpperCase() === head) - Number(a.name.toUpperCase() === head),
+      );
     return roots.flatMap((a) => [a, ...own.filter((c) => c.navParentId === a.id)]);
   };
   const workingIn = (id: string): number =>

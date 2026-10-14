@@ -40,6 +40,8 @@ export type SisoWorkspace = {
   order: number;
   color: string;
   logo?: string | null;
+  /** The group's head seat. */
+  owner?: string | null;
 };
 
 type Snapshot = { agents: SisoAgent[]; workspaces: SisoWorkspace[] };
