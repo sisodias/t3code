@@ -2,6 +2,21 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 14 Oct, later (AGENT-BASE, now a SISO Code thread)
+
+- Merged: #14 Compact chip is opt-in (cause: T3's resume-compaction armed itself on Claude threads >100k tokens idle past
+  the prompt-cache TTL, so Send ran /compact first); #15 version chip + one-click Update (`/api/siso/version`,
+  `/api/siso/update` -> `siso/update.sh`, builds main in `_data/worktrees/siso-code/release`); A0's #16 org chart.
+- Agent Base: #183 `parent: null` + nav:false sticks (registry lifted: agent-base, ui-hub, clients top level; siso-agency
+  nav false); #184 web UI retired (5401 pages 302 to :5490; /api unchanged; slot ports and `AB_WEB_UI=1` keep the old UI).
+  Deployed with `tools/ab-switch` (do not wrap it in `heavy`; it nests).
+- Installing from inside a SISO Code thread kills that thread's turn (provider is a child of com.siso.code). Install as
+  the last action, detached: `_data/agent-base/post-install-check.sh <tag>` (writes install-check.txt), or the Update chip.
+- Headless check recipe: release tarball on a spare port with `serve --base-dir` on a migrate-dev-db copy; Playwright
+  routes 127.0.0.1:5401 adding CORS for that origin (Agent Base only allows :5490).
+- Open: A0's tree shows Donga Hethong and Harness as empty folders (seats placed in sub-workspaces); the top-left
+  "dropdown" was Agent Base's own window, now redirected to SISO Code.
+
 ## 14 Oct
 
 - Done: #10 Library starts shut with its own icon; PORT-MAP; `siso/release.sh install` builds, publishes and installs the
