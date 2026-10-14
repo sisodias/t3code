@@ -314,6 +314,7 @@ import {
 import { cn, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { stackedThreadToast, toastManager } from "./ui/toast";
+import { sisoSendFailed, sisoWatchSend } from "../siso/sendWatch"; // siso: a send never goes quiet
 import {
   decodeProjectScriptKeybindingRule,
   keybindingValueForCommand,
@@ -10061,7 +10062,7 @@ export default function ChatView(props: ChatViewProps) {
           );
         }
       }
-      const startResult = await startPromise;
+      const startResult = await sisoWatchSend(startPromise); // siso: says so when the ack is late
       if (startResult._tag === "Failure") {
         failure = startResult;
       } else {
@@ -10162,12 +10163,22 @@ export default function ChatView(props: ChatViewProps) {
           detectTrigger: true,
         });
       }
+      // siso: a failed send never stays in the transcript as if it went (the composer held other text)
+      setOptimisticUserMessages((existing) => existing.filter((m) => m.id !== messageIdForSend));
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(
           threadIdForSend,
           error instanceof Error ? error.message : "Failed to send message.",
         );
+        // siso: say it plainly, even when the error is a dropped connection T3 hides
+        if (!(backgroundDraftOpened && draftId)) {
+          sisoSendFailed({
+            reason: error instanceof Error ? error.message : "The server did not take it.",
+            text: messageTextForSend,
+            retry: promptRef.current === messageTextForSend ? () => void onSendRef.current() : null,
+          });
+        }
         if (backgroundDraftOpened && draftId) {
           toastManager.add(
             stackedThreadToast({
