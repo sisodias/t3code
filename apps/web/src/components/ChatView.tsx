@@ -7780,17 +7780,18 @@ export default function ChatView(props: ChatViewProps) {
     })
       ? activeContextWindow.usedTokens
       : null;
-  // Threads whose Compact chip is turned off. A send that starts its turn
+  // siso: the Compact chip starts off; nothing compacts unless Shaan clicks it (or his auto-compact point passes).
+  // Threads whose Compact chip is turned ON. A send that starts its turn
   // clears its thread's entry; a failed send keeps it for the retry.
   const [fullHistoryThreadKeys, setFullHistoryThreadKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const keepFullHistory = fullHistoryThreadKeys.has(routeThreadKey);
+  const keepFullHistory = !fullHistoryThreadKeys.has(routeThreadKey); // siso: opt-in compact
   const setKeepFullHistory = useCallback((threadKey: string, keep: boolean) => {
     setFullHistoryThreadKeys((current) => {
-      if (current.has(threadKey) === keep) return current;
+      if (current.has(threadKey) === !keep) return current; // siso: opt-in compact
       const next = new Set(current);
-      if (keep) next.add(threadKey);
+      if (!keep) next.add(threadKey); // siso: opt-in compact
       else next.delete(threadKey);
       return next;
     });
@@ -10065,7 +10066,7 @@ export default function ChatView(props: ChatViewProps) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-        setKeepFullHistory(routeThreadKey, false);
+        setKeepFullHistory(routeThreadKey, true); // siso: a send disarms the opt-in compact
         // The turn is under way and will spend quota, so that thread's limits
         // snapshot is stale. Uploads may have outlasted a navigation, so only
         // the sending thread's panel clears.
