@@ -496,3 +496,52 @@ html:not(.dark) {
     transition: none;
   }
 }
+
+/* SISO: the plans in the context hover (PlansCard.tsx), Agent Base's Tokens page limit bars. */
+.siso-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border, rgb(255 255 255 / 0.08));
+}
+.siso-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+.siso-plan.is-mine {
+  border-color: color-mix(in srgb, var(--siso-rim-hue) 35%, transparent);
+  background: color-mix(in srgb, var(--siso-rim-hue) 7%, transparent);
+}
+.siso-plan__name {
+  color: var(--color-foreground);
+  font-weight: 500;
+}
+.siso-plan__bar {
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+.siso-plan__track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  overflow: hidden;
+}
+.siso-plan__track i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: rgb(53 212 155 / 0.75);
+}
+.siso-plan__track i.is-warn {
+  background: rgb(255 167 38 / 0.85);
+}
+.siso-plan__track i.is-hot {
+  background: rgb(255 128 147 / 0.85);
+}
