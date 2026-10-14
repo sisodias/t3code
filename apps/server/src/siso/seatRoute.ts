@@ -150,6 +150,8 @@ const SEAT_NOW: Record<string, string> = {
   HARNESS: "AGENTS-HUB",
   "CODE-HUB": "SOFTWARE-HUB",
 };
+// Hubs whose owner moved with the 14 Oct merge rather than a rename.
+const HUB_SEAT: Record<string, string> = { code: "SOFTWARE-HUB", software: "SOFTWARE-HUB" };
 const stageKind = (stage: string) => {
   const s = stage.toLowerCase();
   if (/^live|\blive\b/.test(s)) return "live";
@@ -178,7 +180,7 @@ export const layerSisoHubsRoute = HttpRouter.add(
     const seats = (readJson(SEATS_FILE) ?? {}) as Record<string, { cwd?: string }>;
     const hubs = (file?.hubs ?? []).map((h) => {
       const owner = typeof h.owner === "string" ? h.owner : "";
-      const seat = SEAT_NOW[owner.toUpperCase()] ?? owner;
+      const seat = HUB_SEAT[String(h.id)] ?? SEAT_NOW[owner.toUpperCase()] ?? owner;
       const dir = agentsDir(seats[seat]?.cwd);
       const tasks = dir ? readTasks(dir) : null;
       const stage = typeof h.stage === "string" ? h.stage : "";
