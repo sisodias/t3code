@@ -2,6 +2,23 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 14 Oct, 11:30 (AGENT-BASE)
+
+- Update chip proven headless on a sandbox server (SISO_CODE_APP/STATE/RESTART): click at 10:48 -> building 2 min ->
+  installing -> server restart -> page reload -> "Updated · 575f80c", TAG laptop-94051e0e -> laptop-575f80cb.
+- Mac mini (#37 ADR, #38 org chart): SISO Code runs there under launchd com.siso.code, tailnet-only on
+  100.66.34.21:5490, release laptop-94051e0e, state ~/.local/state/siso-code (the 13 Oct one, reused; backups in its
+  _archive). Claude = ~/.claude-siso (fuzeheritage, Max), started via ~~/.config/siso-code/claude, which sets
+  ZDOTDIR=~~/.config/siso-code/zsh: the mini's ~/.zshenv sources a file on /Volumes/SISO-STORAGE-VAULT, and a launchd
+  process touching a removable volume blocks on an invisible privacy prompt (every agent command hung). Codex is off
+  there. Project "AGENTS-HUB (mini)" = siso-harness-lab clone on the mini.
+- Proof: headless laptop app paired the mini (Connections > Add environment), new thread in AGENTS-HUB (mini) answered
+  in 18 s "Shaans-Mac-mini.local, load 9.17, 10 cores"; laptop load 2.9-3.0 throughout.
+- To move a seat: pin its mini thread in t3-seats.json (`thread`) and set `runsOn: "mini"`; the org chart opens it on the
+  mini and marks it. Shaan's browser must pair the mini once: code in `_data/agent-base/mini-pairing.txt` (12 h).
+  Agent Zero reaches a mini seat only through the mini server's own MCP (MCP OAuth; the laptop's tools cannot).
+- Next: after numbers for send latency (post-install), move the other research seats, phone access, then PORT-MAP B2/B4.
+
 ## 14 Oct, 10:45 (AGENT-BASE)
 
 - Merged: #34 Claude auto-compacts at 250k by default on every login (Haiku 100k; Haiku sub-agents cannot get their
