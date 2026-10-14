@@ -29,6 +29,7 @@ import * as ServerConfig from "./config.ts";
 import { withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import { layerSisoVoiceRoute } from "./siso/voiceRoute.ts"; // siso: composer mic
+import { layerSisoUpdateRoute, layerSisoVersionRoute } from "./siso/versionRoute.ts"; // siso: version chip
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
@@ -709,6 +710,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     layerSisoVoiceRoute, // siso: composer mic (apps/server/src/siso/voiceRoute.ts)
+    layerSisoVersionRoute, // siso: version chip (apps/server/src/siso/versionRoute.ts)
+    layerSisoUpdateRoute, // siso: version chip Update
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     DeviceHubProxy.layer,
