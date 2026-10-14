@@ -1,7 +1,9 @@
 // SISO: the composer HUD from Agent Base's input bar (siso/PLAN.md §3): how full the thread's context is, where it
 // auto-compacts (settable per thread), the plan's 5-hour and weekly limits, and the mic that dictates into the box.
 // Mounted by one `siso:` line in ChatComposer's footer.
+import { AuthProvidersManageScope } from "@t3tools/contracts";
 import type {
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderOptionSelection,
@@ -16,6 +18,9 @@ import { useComposerDraftStore, type ComposerThreadTarget } from "../composerDra
 import { type ContextWindowSnapshot, formatContextWindowTokens } from "../lib/contextWindow";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { Button } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
+import { usePersistEnvironmentProviderInstanceMutation } from "../hooks/useSettings";
+import { useEnvironmentScope } from "../state/session";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { composerFloatingLayerProps } from "../components/chat/composerEventScope";
 import { AUTO_COMPACT_PRESETS, readAutoCompact, withAutoCompact } from "./autoCompact";
@@ -26,6 +31,7 @@ const toneOf = (pct: number): Tone => (pct >= 80 ? "hot" : pct >= 60 ? "warn" : 
 
 export function SisoComposerHud(props: {
   usage: ContextWindowSnapshot | null;
+  environmentId: EnvironmentId;
   provider: ProviderDriverKind;
   instanceId: ProviderInstanceId;
   model: string;
@@ -54,12 +60,26 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
   const { usage } = props;
   const setProviderModelOptions = useComposerDraftStore((s) => s.setProviderModelOptions);
   const isClaude = props.provider === "claudeAgent";
-  const instanceConfig = props.settings.providerInstances[props.instanceId]?.config;
-  const instanceWindow = Number(
-    (instanceConfig as { autoCompactWindow?: string } | undefined)?.autoCompactWindow ?? "",
-  );
+  const instance = props.settings.providerInstances[props.instanceId];
+  const instanceConfig = instance?.config as
+    | { autoCompact?: boolean; autoCompactWindow?: string }
+    | undefined;
+  const instanceOn = instanceConfig?.autoCompact === true;
+  const instanceWindow = Number(instanceConfig?.autoCompactWindow ?? "");
   const threadWindow = readAutoCompact(props.modelOptions);
-  const compactAt = threadWindow ?? (instanceWindow > 0 ? instanceWindow : null);
+  // Off unless the instance's switch is on or the thread set its own point (apps/server/src/siso/autoCompact.ts).
+  const autoOn = instanceOn || threadWindow !== null;
+  const compactAt = threadWindow ?? (instanceOn && instanceWindow > 0 ? instanceWindow : null);
+  const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const persistInstance = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
+  const setInstance = (patch: { autoCompact?: boolean; autoCompactWindow?: string }) => {
+    if (!instance) return;
+    void persistInstance({
+      operation: "upsert",
+      instanceId: props.instanceId,
+      instance: { ...instance, config: { ...instanceConfig, ...patch } },
+    });
+  };
   const max = usage?.maxTokens ?? null;
   const used = usage?.usedTokens ?? 0;
   const pct = usage?.usedPercentage ?? null;
@@ -129,12 +149,53 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
           <div className="siso-hud__row">
             <span>Auto-compacts at</span>
             <span className="tabular-nums">
-              {compactAt
-                ? `${formatContextWindowTokens(compactAt)}${max ? ` (${Math.round((compactAt / max) * 100)}%)` : ""}`
-                : "Claude's default"}
+              {!autoOn
+                ? "Off · only Compact"
+                : compactAt
+                  ? `${formatContextWindowTokens(compactAt)}${max ? ` (${Math.round((compactAt / max) * 100)}%)` : ""}`
+                  : "Claude's default"}
               {threadWindow ? " · this thread" : compactAt ? " · instance" : ""}
             </span>
           </div>
+          {isClaude && instance ? (
+            <div className="siso-hud__row">
+              <span>Auto-compact · {instance.displayName ?? props.instanceId}</span>
+              <Switch
+                checked={instanceOn}
+                disabled={!canManage}
+                aria-label="Auto-compact for this instance"
+                onCheckedChange={(checked) => setInstance({ autoCompact: Boolean(checked) })}
+              />
+            </div>
+          ) : null}
+          {isClaude && instance && instanceOn ? (
+            <div
+              className="siso-hud__presets"
+              role="group"
+              aria-label="Auto-compact point for this instance"
+            >
+              <Button
+                size="xs"
+                variant={instanceWindow > 0 ? "outline" : "default"}
+                disabled={!canManage}
+                onClick={() => setInstance({ autoCompactWindow: "" })}
+              >
+                Claude's
+              </Button>
+              {AUTO_COMPACT_PRESETS.map((tokens) => (
+                <Button
+                  key={tokens}
+                  size="xs"
+                  variant={instanceWindow === tokens ? "default" : "outline"}
+                  disabled={!canManage}
+                  onClick={() => setInstance({ autoCompactWindow: String(tokens) })}
+                >
+                  {formatContextWindowTokens(tokens)}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {isClaude ? <div className="siso-hud__muted">This thread only:</div> : null}
           {isClaude ? (
             <div
               className="siso-hud__presets"
@@ -146,7 +207,7 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
                 variant={threadWindow === null ? "default" : "outline"}
                 onClick={() => choose(null)}
               >
-                Default
+                Instance
               </Button>
               {AUTO_COMPACT_PRESETS.map((tokens) => (
                 <Button

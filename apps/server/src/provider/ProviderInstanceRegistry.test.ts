@@ -124,6 +124,7 @@ const makeClaudeConfig = (overrides: Partial<ClaudeSettings>): ClaudeSettings =>
   homePath: "",
   customModels: [],
   launchArgs: "",
+  autoCompact: false,
   autoCompactWindow: "",
   ...overrides,
 });

@@ -708,6 +708,16 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         },
       }),
     ),
+    // siso: auto-compact is opt-in; off, only the Compact button compacts
+    autoCompact: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(false)),
+      Schema.annotateKey({
+        title: "Auto-compact",
+        description:
+          "Compact on its own at the point below. Off: only the Compact button compacts.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     autoCompactWindow: TrimmedString.check(
       Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
     ).pipe(
@@ -724,7 +734,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
     ),
   },
   {
-    order: ["binaryPath", "homePath", "autoCompactWindow", "launchArgs"],
+    order: ["binaryPath", "homePath", "autoCompact", "autoCompactWindow", "launchArgs"], // siso: autoCompact,
   },
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
