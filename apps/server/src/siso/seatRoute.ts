@@ -197,3 +197,22 @@ export const layerSisoHubsRoute = HttpRouter.add(
     return reply(200, { hubs });
   }),
 );
+
+/** SISO: where each seat runs (`runsOn` in t3-seats.json: "laptop" when absent, or "mini" for a seat moved to the Mac
+    mini's own SISO Code server, .agents/adr/0001-seats-on-the-mini.md). The org chart marks those seats and opens their
+    pinned thread in the mini's environment. */
+export const SISO_SEAT_HOSTS_PATH = "/api/siso/seat-hosts";
+export const layerSisoSeatHostsRoute = HttpRouter.add(
+  "GET",
+  SISO_SEAT_HOSTS_PATH,
+  Effect.gen(function* () {
+    if (!(yield* signedIn(AuthOrchestrationReadScope)))
+      return reply(401, { error: "Not signed in." });
+    const seats = (readJson(SEATS_FILE) ?? {}) as Record<string, { runsOn?: unknown }>;
+    const hosts: Record<string, string> = {};
+    for (const [name, seat] of Object.entries(seats)) {
+      if (typeof seat?.runsOn === "string" && seat.runsOn !== "laptop") hosts[name] = seat.runsOn;
+    }
+    return reply(200, { hosts });
+  }),
+);

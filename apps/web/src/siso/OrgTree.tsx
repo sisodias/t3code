@@ -7,6 +7,7 @@
 import {
   Fragment,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -41,6 +42,8 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { projectEnvironment } from "../state/projects";
 import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
+import { toastManager } from "../components/ui/toast";
 import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
 import {
   AGENT_BASE,
@@ -118,10 +121,34 @@ const seatThreadId = (a: SisoAgent, shells: ReadonlyArray<{ id: string; archived
   pinnedThreadId(a, shells) ??
   (a.session ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id : undefined);
 
+/** Seats that run off the laptop: `runsOn` in t3-seats.json (apps/server/src/siso/seatRoute.ts), e.g. "mini" for a seat on
+ * the Mac mini's own SISO Code server (.agents/adr/0001-seats-on-the-mini.md). */
+function useSeatHosts() {
+  const [hosts, setHosts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    const pull = () =>
+      fetch(resolvePrimaryEnvironmentHttpUrl("/api/siso/seat-hosts"), {
+        credentials: "include",
+        cache: "no-store",
+      })
+        .then((r) => (r.ok ? (r.json() as Promise<{ hosts?: Record<string, string> }>) : null))
+        .then((body) => live && body && setHosts(body.hosts ?? {}))
+        .catch(() => {});
+    void pull();
+    const timer = window.setInterval(pull, 60_000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  return hosts;
+}
+
 /** Opening a seat opens its own conversation here. A pinned thread opens straight away (no import, no new thread). A seat already handed to SISO Code opens its thread; a seat whose host
  * has stopped is adopted first (T3 imports its Claude session, the thread is named and pinned as the seat); a seat still
  * running under siso-host opens its project, as before, until it is handed over (siso-agent-zero bin/seat-to-t3). */
-function useOpenAgent() {
+function useOpenAgent(hosts: Readonly<Record<string, string>>) {
   const environmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
@@ -134,15 +161,27 @@ function useOpenAgent() {
   return useCallback(
     async (agent: SisoAgent) => {
       if (!environmentId) return;
-      const pinned = pinnedThreadId(
-        agent,
-        readThreadShells().filter((t) => t.environmentId === environmentId),
-      );
+      // The pinned thread may live on another connected server (a seat on the Mac mini); open it there.
+      const pinned = agent.thread
+        ? readThreadShells().find((t) => !t.archivedAt && t.id === agent.thread)
+        : undefined;
       if (pinned) {
         await router.navigate({
           to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(scopeThreadRef(environmentId, pinned as never)),
+          params: buildThreadRouteParams(scopeThreadRef(pinned.environmentId, pinned.id)),
         });
+        return;
+      }
+      // A seat that runs elsewhere is never adopted or started on the laptop; its server just is not paired here yet.
+      const runsOn = hosts[agent.name];
+      if (runsOn) {
+        toastManager.add({
+          type: "info",
+          title: `${agent.name} runs on the ${runsOn === "mini" ? "Mac mini" : runsOn}`,
+          description:
+            "Pair that server once in Settings > Connections > Add environment to open it here.",
+        });
+        await router.navigate({ to: "/settings/connections" });
         return;
       }
       const root = agent.cwd ? trim(agent.cwd) : "";
@@ -208,15 +247,19 @@ function useOpenAgent() {
         busy.current = false;
       }
     },
-    [environmentId, createProject, importThreads, updateMetadata, handleNewThread, router],
+    [environmentId, hosts, createProject, importThreads, updateMetadata, handleNewThread, router],
   );
 }
 
-const Machine = ({ a }: { a: SisoAgent }) => {
-  const away = !!a.machine && !/laptop|macbook/i.test(`${a.machineKey ?? ""} ${a.machine}`);
+const Machine = ({ a, runsOn }: { a: SisoAgent; runsOn: string | undefined }) => {
+  const away =
+    !!runsOn || (!!a.machine && !/laptop|macbook/i.test(`${a.machineKey ?? ""} ${a.machine}`));
   const Icon = away ? BoxIcon : LaptopIcon;
   return (
-    <span className="siso-org__machine" title={a.machine ?? "Laptop"}>
+    <span
+      className="siso-org__machine"
+      title={runsOn === "mini" ? "Runs on the Mac mini" : (runsOn ?? a.machine ?? "Laptop")}
+    >
       <Icon size={11} />
     </span>
   );
@@ -334,7 +377,8 @@ function TreeLines({ children }: { children: ReactNode }) {
 
 export function SisoOrgTree() {
   const snap = useAgentBase();
-  const openAgent = useOpenAgent();
+  const hosts = useSeatHosts();
+  const openAgent = useOpenAgent(hosts);
   const [opened, setOpened] = useState<Record<string, boolean>>(() => {
     try {
       return JSON.parse(localStorage.getItem(OPEN_KEY) ?? "{}");
@@ -501,7 +545,7 @@ export function SisoOrgTree() {
             <AgentFace {...faceFor(a)} size={20} />
           </span>
           <b>{a.name}</b>
-          <Machine a={a} />
+          <Machine a={a} runsOn={hosts[a.name]} />
           <SeatPageLink name={a.name} />
           <Fold a={a} />
         </button>
