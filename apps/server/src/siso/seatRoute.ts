@@ -136,3 +136,62 @@ export const layerSisoSeatTaskRoute = HttpRouter.add(
     return reply(200, { task });
   }),
 );
+
+/** SISO: the hub board on ECOSYSTEM's seat page. GET answers one row per hub in
+    siso-os-release/ecosystem/hubs.json with its stage (idea, research, spec, building or live, read from the free-text
+    `stage`), subdomain, seat and that seat's open tasks (TASKS.json in the seat's home from t3-seats.json). */
+export const SISO_HUBS_PATH = "/api/siso/hubs";
+const HUBS_FILE = NodePath.join(ROOT, "SISO_Agents/siso-os-release/ecosystem/hubs.json");
+const SEATS_FILE = NodePath.join(NodeOS.homedir(), ".local/state/agent-base/t3-seats.json");
+// Seats renamed or merged since hubs.json was written (14 Oct: Code into Software, Library into Ecosystem).
+const SEAT_NOW: Record<string, string> = {
+  LIBRARY: "ECOSYSTEM",
+  RELEASE: "ECOSYSTEM",
+  HARNESS: "AGENTS-HUB",
+  "CODE-HUB": "SOFTWARE-HUB",
+};
+const stageKind = (stage: string) => {
+  const s = stage.toLowerCase();
+  if (/^live|\blive\b/.test(s)) return "live";
+  if (/build/.test(s)) return "building";
+  if (/spec/.test(s)) return "spec";
+  if (/research|map/.test(s)) return "research";
+  return "idea";
+};
+const readJson = (file: string): unknown => {
+  const raw = readText(file);
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+export const layerSisoHubsRoute = HttpRouter.add(
+  "GET",
+  SISO_HUBS_PATH,
+  Effect.gen(function* () {
+    if (!(yield* signedIn(AuthOrchestrationReadScope)))
+      return reply(401, { error: "Not signed in." });
+    const file = readJson(HUBS_FILE) as { hubs?: ReadonlyArray<Record<string, unknown>> } | null;
+    const seats = (readJson(SEATS_FILE) ?? {}) as Record<string, { cwd?: string }>;
+    const hubs = (file?.hubs ?? []).map((h) => {
+      const owner = typeof h.owner === "string" ? h.owner : "";
+      const seat = SEAT_NOW[owner.toUpperCase()] ?? owner;
+      const dir = agentsDir(seats[seat]?.cwd);
+      const tasks = dir ? readTasks(dir) : null;
+      const stage = typeof h.stage === "string" ? h.stage : "";
+      return {
+        id: String(h.id ?? ""),
+        name: String(h.name ?? h.id ?? ""),
+        subdomain: typeof h.subdomain === "string" ? h.subdomain : null,
+        stage,
+        stageKind: stageKind(stage),
+        seat: seat || null,
+        open: tasks === null ? null : tasks.filter((t) => t.status !== "done").length,
+      };
+    });
+    return reply(200, { hubs });
+  }),
+);

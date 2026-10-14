@@ -13,6 +13,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { LayoutGridIcon } from "lucide-react";
 
 import ChatMarkdown from "../components/ChatMarkdown";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { SidebarInset } from "../components/ui/sidebar";
@@ -23,7 +24,7 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { faceFor, useAgentBase, type SisoAgent } from "./agentBase";
 import { AgentFace } from "./halo-face/living-assets";
 
-type Task = { id: string; title: string; status: string; by?: string; updated?: string };
+export type Task = { id: string; title: string; status: string; by?: string; updated?: string };
 type SeatData = {
   launched: Array<{ threadId: string; at: string }>;
   brief: string | null;
@@ -46,7 +47,7 @@ const DOT: Record<Live, string> = {
   failed: "bg-error",
   idle: "bg-muted-foreground/40",
 };
-const ago = (iso: string) => {
+export const ago = (iso: string) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
   if (!Number.isFinite(m)) return "";
   if (m < 1) return "now";
@@ -79,7 +80,7 @@ export function SeatPageLink({ name }: { name: string }) {
   );
 }
 
-function useSeatData(thread: string | undefined, cwd: string | null | undefined) {
+export function useSeatData(thread: string | undefined, cwd: string | null | undefined) {
   const [data, setData] = useState<SeatData | null>(null);
   const pull = useCallback(async () => {
     const q = new URLSearchParams();
@@ -208,6 +209,66 @@ function TaskBoard({
   );
 }
 
+type Hub = {
+  id: string;
+  name: string;
+  subdomain: string | null;
+  stage: string;
+  stageKind: "idea" | "research" | "spec" | "building" | "live";
+  seat: string | null;
+  open: number | null;
+};
+const STAGE_BADGE = {
+  live: "success",
+  building: "warning",
+  spec: "info",
+  research: "secondary",
+  idea: "outline",
+} as const;
+
+/** ECOSYSTEM's hub board: siso-os-release/ecosystem/hubs.json, one row per hub (apps/server/src/siso/seatRoute.ts). */
+function HubBoard() {
+  const navigate = useNavigate();
+  const [hubs, setHubs] = useState<Hub[] | null>(null);
+  useEffect(() => {
+    void fetch(resolvePrimaryEnvironmentHttpUrl("/api/siso/hubs"), { credentials: "include" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ hubs: Hub[] }>) : null))
+      .then((d) => d && setHubs(d.hubs))
+      .catch(() => {});
+  }, []);
+  if (!hubs) return <div className="text-xs text-muted-foreground">Reading hubs.json…</div>;
+  return (
+    <div className="flex flex-col rounded-lg border border-border/60" data-testid="siso-hub-board">
+      {hubs.map((h) => (
+        <div
+          key={h.id}
+          className="grid grid-cols-[8rem_6rem_1fr_8rem_3rem] items-center gap-3 border-b border-border/40 px-3 py-2 text-xs last:border-b-0"
+        >
+          <span className="truncate text-sm font-medium">{h.name}</span>
+          <Badge variant={STAGE_BADGE[h.stageKind]}>{h.stageKind}</Badge>
+          <span className="truncate text-muted-foreground">
+            {h.subdomain ?? "no subdomain"} · {h.stage}
+          </span>
+          {h.seat ? (
+            <button
+              type="button"
+              className="truncate text-left hover:underline"
+              onClick={() => void navigate({ to: "/siso/seat/$seat", params: { seat: h.seat! } })}
+            >
+              {h.seat}
+            </button>
+          ) : (
+            <span className="text-muted-foreground">no seat</span>
+          )}
+          <span className="text-right tabular-nums text-muted-foreground">
+            {h.open === null ? "–" : `${h.open} open`}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
@@ -310,6 +371,12 @@ export function SisoSeatPage({ name }: { name: string }) {
             </Button>
           ) : null}
         </header>
+
+        {agent.name === "ECOSYSTEM" ? (
+          <Section title="Hubs">
+            <HubBoard />
+          </Section>
+        ) : null}
 
         <Section title="Brief">
           {data?.brief ? (
