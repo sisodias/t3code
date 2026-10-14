@@ -37,6 +37,7 @@ import {
 } from "./siso/usageRoute.ts"; // siso: plans in the context hover
 import {
   layerSisoHubsRoute,
+  layerSisoSeatHostsRoute,
   layerSisoSeatRoute,
   layerSisoSeatTaskRoute,
 } from "./siso/seatRoute.ts"; // siso: seat page
@@ -729,6 +730,7 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoSeatRoute, // siso: seat page (apps/server/src/siso/seatRoute.ts)
     layerSisoSeatTaskRoute, // siso: seat page add task
     layerSisoHubsRoute, // siso: hub board on ECOSYSTEM's seat page
+    layerSisoSeatHostsRoute, // siso: seats that run on the Mac mini
     layerSisoCompactRoute, // siso: a seat compacts itself (apps/server/src/siso/compactRoute.ts)
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
