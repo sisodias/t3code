@@ -49,8 +49,9 @@ export function SisoComposerHud(props: {
   return (
     <div className="siso-hud" data-testid="siso-composer-hud">
       <ContextChip {...props} />
-      {session && <LimitRing window={session} short="5h" />}
-      {weekly && <LimitRing window={weekly} short="wk" />}
+      {session || weekly ? (
+        <PlansRings session={session} weekly={weekly} instanceId={props.instanceId} />
+      ) : null}
       <VoiceButton getPrompt={props.getPrompt} setPrompt={props.setPrompt} />
     </div>
   );
@@ -235,11 +236,41 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
           {isClaude ? (
             <div className="siso-hud__muted">Applies from this thread's next turn.</div>
           ) : null}
-          <SisoPlans
-            provider={props.provider}
-            instanceId={props.instanceId}
-            settings={props.settings}
-          />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** The thread's own 5-hour and weekly rings; hovering them shows every plan (PlansCard.tsx). */
+function PlansRings(props: {
+  session: ServerProviderUsageWindow | undefined;
+  weekly: ServerProviderUsageWindow | undefined;
+  instanceId: ProviderInstanceId;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={150}
+        closeDelay={150}
+        render={
+          <button type="button" className="siso-hud__rings" aria-label="Plans">
+            {props.session && <LimitRing window={props.session} short="5h" />}
+            {props.weekly && <LimitRing window={props.weekly} short="wk" />}
+          </button>
+        }
+      />
+      <PopoverPopup
+        {...composerFloatingLayerProps}
+        tooltipStyle
+        side="top"
+        align="end"
+        padding="none"
+        width="lg"
+      >
+        <div className="siso-hud__pop">
+          <SisoPlans instanceId={props.instanceId} />
         </div>
       </PopoverPopup>
     </Popover>
@@ -250,18 +281,8 @@ function LimitRing({ window, short }: { window: ServerProviderUsageWindow; short
   const pct = Math.max(0, Math.min(100, window.usedPercent));
   const r = 7;
   const c = 2 * Math.PI * r;
-  const resets = window.resetsAt
-    ? new Date(window.resetsAt).toLocaleString(undefined, {
-        weekday: "short",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-    : null;
   return (
-    <span
-      className={`siso-hud__ring is-${toneOf(pct)}`}
-      title={`${window.label}: ${Math.round(pct)}% used${resets ? `, resets ${resets}` : ""}`}
-    >
+    <span className={`siso-hud__ring is-${toneOf(pct)}`}>
       <svg viewBox="0 0 18 18" aria-hidden="true">
         <circle cx="9" cy="9" r={r} className="siso-hud__track" />
         <circle

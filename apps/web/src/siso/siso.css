@@ -497,13 +497,21 @@ html:not(.dark) {
   }
 }
 
-/* SISO: the plans in the context hover (PlansCard.tsx), Agent Base's Tokens page limit bars. */
+/* SISO: the plans in the limit rings' hover (PlansCard.tsx), Agent Base's Tokens page limit bars. */
 .siso-plans {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--color-border, rgb(255 255 255 / 0.08));
+}
+.siso-plans__checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.siso-hud__rings {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .siso-plan {
   display: flex;

@@ -2,12 +2,10 @@
 // Every login we hold: plan limits (5-hour and weekly), spend today / this week / this month / all time, per login and
 // model, the last 30 days and the hour of day. Data: Agent Base's transcript scan relayed by
 // apps/server/src/siso/usageRoute.ts (`/api/siso/tokens`); limits come from the same relay as the context hover.
-import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
-import { usePrimarySettings } from "../hooks/useSettings";
 import { SisoPlans } from "./PlansCard";
 
 type Sum = {
@@ -97,7 +95,6 @@ function useTokens() {
 
 export function SisoSpend() {
   const { data, error } = useTokens();
-  const settings = usePrimarySettings();
   const [range, setRange] = useState<Range>("today");
   const accounts = useMemo(
     () => (data?.accounts ?? []).toSorted((a, b) => b.allTime.total - a.allTime.total),
@@ -257,11 +254,7 @@ export function SisoSpend() {
         <div className="flex min-w-0 flex-col gap-2">
           <div className="text-xs text-muted-foreground">Plan limits</div>
           <div className="rounded-lg border border-border/60 py-1">
-            <SisoPlans
-              provider={"claudeAgent" as ProviderDriverKind}
-              instanceId={"" as ProviderInstanceId}
-              settings={settings}
-            />
+            <SisoPlans />
           </div>
         </div>
       </div>
