@@ -10,9 +10,14 @@ export const SISO_AUTO_COMPACT_OPTION = "autoCompactWindow";
 
 export function sisoAutoCompactWindow(selection: ModelSelection): number | undefined {
   const raw = getModelSelectionStringOptionValue(selection, SISO_AUTO_COMPACT_OPTION);
-  if (raw === undefined || !/^(?:[1-9]\d{5}|1000000)$/.test(raw)) return undefined;
+  if (raw === undefined || !/^(?:[1-9]\d{5}|1000000)$/.test(raw)) {
+    return /haiku/i.test(selection.model) ? SISO_HAIKU_AUTO_COMPACT : undefined;
+  }
   return Number(raw);
 }
+
+/** Shaan: every Haiku thread compacts at 100k unless the thread sets its own point. */
+export const SISO_HAIKU_AUTO_COMPACT = 100_000;
 
 /** The SDK settings entry for {@link sisoAutoCompactWindow}, empty when unset. */
 export function sisoAutoCompactSetting(selection: ModelSelection): { autoCompactWindow?: number } {

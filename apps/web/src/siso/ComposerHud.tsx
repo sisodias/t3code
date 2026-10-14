@@ -68,8 +68,11 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
   const instanceWindow = Number(instanceConfig?.autoCompactWindow ?? "");
   const threadWindow = readAutoCompact(props.modelOptions);
   // Off unless the instance's switch is on or the thread set its own point (apps/server/src/siso/autoCompact.ts).
-  const autoOn = instanceOn || threadWindow !== null;
-  const compactAt = threadWindow ?? (instanceOn && instanceWindow > 0 ? instanceWindow : null);
+  // Haiku threads compact at 100k unless they set their own point (server: SISO_HAIKU_AUTO_COMPACT).
+  const haikuWindow = threadWindow === null && /haiku/i.test(props.model) ? 100_000 : null;
+  const autoOn = instanceOn || threadWindow !== null || haikuWindow !== null;
+  const compactAt =
+    threadWindow ?? haikuWindow ?? (instanceOn && instanceWindow > 0 ? instanceWindow : null);
   const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   const persistInstance = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
   const setInstance = (patch: { autoCompact?: boolean; autoCompactWindow?: string }) => {
@@ -154,7 +157,13 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
                 : compactAt
                   ? `${formatContextWindowTokens(compactAt)}${max ? ` (${Math.round((compactAt / max) * 100)}%)` : ""}`
                   : "Claude's default"}
-              {threadWindow ? " · this thread" : compactAt ? " · instance" : ""}
+              {threadWindow
+                ? " · this thread"
+                : haikuWindow
+                  ? " · Haiku"
+                  : compactAt
+                    ? " · instance"
+                    : ""}
             </span>
           </div>
           {isClaude && instance ? (
