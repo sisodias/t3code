@@ -60,7 +60,8 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
   const { usage } = props;
   const setProviderModelOptions = useComposerDraftStore((s) => s.setProviderModelOptions);
   const isClaude = props.provider === "claudeAgent";
-  const instance = props.settings.providerInstances[props.instanceId];
+  // An unconfigured default slot runs with the driver's default config (as in Settings > Providers).
+  const instance = props.settings.providerInstances[props.instanceId] ?? { driver: props.provider };
   const instanceConfig = instance?.config as
     | { autoCompact?: boolean; autoCompactWindow?: string }
     | undefined;
@@ -76,7 +77,6 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
   const canManage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   const persistInstance = usePersistEnvironmentProviderInstanceMutation(props.environmentId);
   const setInstance = (patch: { autoCompact?: boolean; autoCompactWindow?: string }) => {
-    if (!instance) return;
     void persistInstance({
       operation: "upsert",
       instanceId: props.instanceId,
@@ -166,9 +166,9 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
                     : ""}
             </span>
           </div>
-          {isClaude && instance ? (
+          {isClaude ? (
             <div className="siso-hud__row">
-              <span>Auto-compact · {instance.displayName ?? props.instanceId}</span>
+              <span>Auto-compact · {instance.displayName ?? "Claude"}</span>
               <Switch
                 checked={instanceOn}
                 disabled={!canManage}
@@ -177,7 +177,7 @@ function ContextChip(props: Parameters<typeof SisoComposerHud>[0]) {
               />
             </div>
           ) : null}
-          {isClaude && instance && instanceOn ? (
+          {isClaude && instanceOn ? (
             <div
               className="siso-hud__presets"
               role="group"
