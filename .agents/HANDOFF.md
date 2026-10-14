@@ -2,6 +2,21 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 14 Oct, midday (AGENT-BASE)
+
+- Merged: #18/#19 plans in the context hover; #21 seat page (brief, task board, log, threads, seats under it);
+  #22 auto-compact switch per Claude instance (`autoCompact` in the instance config, off by default: the SDK gets
+  `autoCompactEnabled: false`, so only the Compact button or a thread's own point compacts); #23 Haiku threads compact
+  at 100k unless the thread sets a point; #24 `POST /api/siso/compact` lets a seat compact itself (session id ->
+  thread, queues `/compact` + resume prompt behind its turn). `self-compact go` uses it when there is no herdr pane
+  (siso-harness-lab #8, siso-skills-hub #4). Claude sub-agent definitions have no auto-compact field.
+- Proof of self-compact on laptop-8a9417b5 headless: Haiku thread, "Context compacted 31.9K -> 3.11K tokens", resume
+  prompt answered.
+- Registry regroup (10:00 list) applied via `POST /api/registry`; backups in `~/.local/state/agent-base/backups/*-before-1000-regroup`.
+  The empty agents-hub stub is parked as AGENTS-HUB-STUB in Unassigned (no delete op). Seat order inside a group
+  follows `/api/agents` order (OrgTree, Agent Zero's file); `/api/order` did not change it.
+- Next: install, hub board on ECOSYSTEM's seat page, group view, then PORT-MAP B1 Tokens onward.
+
 ## 14 Oct, later (AGENT-BASE, now a SISO Code thread)
 
 - Merged: #14 Compact chip is opt-in (cause: T3's resume-compaction armed itself on Claude threads >100k tokens idle past
