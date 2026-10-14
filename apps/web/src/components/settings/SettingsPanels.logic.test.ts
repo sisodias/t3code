@@ -240,7 +240,8 @@ describe("getChangedBrowserSettingLabels", () => {
         browserRecordingFrameRate: 60,
         browserRecordingShowKeyPresses: true,
         browserRecordingShowMousePresses: true,
-        browserLinkTarget: "app",
+        // siso: our default is "app", so flip whichever default is set.
+        browserLinkTarget: DEFAULT_UNIFIED_SETTINGS.browserLinkTarget === "app" ? "system" : "app",
         browserAutoShowFloatingPreview: !DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       }),
     ).toEqual([
