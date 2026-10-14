@@ -3,7 +3,7 @@
 // `<home>/.agents/` (read live; any agent may edit them), then its own thread, every thread it spun up (sub-agents and
 // threads it launched: their first message came from the seat's thread) and the seats under it. Data:
 // apps/server/src/siso/seatRoute.ts, SISO Code's thread shells, Agent Base's seat list.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   threadRuntimeIsActive,
@@ -82,16 +82,21 @@ export function SeatPageLink({ name }: { name: string }) {
 
 export function useSeatData(thread: string | undefined, cwd: string | null | undefined) {
   const [data, setData] = useState<SeatData | null>(null);
+  const latest = useRef("");
   const pull = useCallback(async () => {
-    const q = new URLSearchParams();
-    if (thread) q.set("thread", thread);
-    if (cwd) q.set("cwd", cwd);
+    const q: Record<string, string> = {};
+    if (thread) q.thread = thread;
+    if (cwd) q.cwd = cwd;
+    const asked = `${thread}|${cwd}`;
+    latest.current = asked;
     try {
-      const res = await fetch(resolvePrimaryEnvironmentHttpUrl(`/api/siso/seat?${q}`), {
+      // The query goes in searchParams: a "?" inside the pathname is encoded and the server answers the app page.
+      const res = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/siso/seat", q), {
         credentials: "include",
         cache: "no-store",
       });
-      if (res.ok) setData((await res.json()) as SeatData);
+      // A slower answer to an earlier ask (before the seat list loaded) must not overwrite this one.
+      if (res.ok && latest.current === asked) setData((await res.json()) as SeatData);
     } catch {
       // Offline: keep what we have; the next pull retries.
     }
