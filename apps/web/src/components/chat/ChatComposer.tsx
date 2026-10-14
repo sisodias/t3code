@@ -7730,6 +7730,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   ) : null}
                   <SisoComposerHud
                     usage={activeContextWindow}
+                    environmentId={environmentId}
                     provider={selectedProvider}
                     instanceId={selectedInstanceId}
                     model={selectedModel}

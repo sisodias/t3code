@@ -4082,7 +4082,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
                 tools: { type: "preset", preset: "claude_code" },
                 permissionMode: "bypassPermissions",
                 allowDangerouslySkipPermissions: true,
-                settings: { showThinkingSummaries: true },
+                settings: { autoCompactEnabled: false, showThinkingSummaries: true },
                 sessionId: WAKE_NATIVE_SESSION,
               },
             },

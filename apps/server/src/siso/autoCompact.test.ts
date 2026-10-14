@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, type ModelSelection } from "@t3tools/contracts";
 
 import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
+import { sisoAutoCompactQuerySettings } from "./autoCompact.ts";
 
 const selection = (options: NonNullable<ModelSelection["options"]>): ModelSelection => ({
   instanceId: ProviderInstanceId.make("claude-fuze"),
@@ -30,5 +31,32 @@ describe("per-thread auto-compact", () => {
         compileClaudeModelSelection(selection([{ id: "autoCompactWindow", value }])).settings,
       ).not.toHaveProperty("autoCompactWindow");
     }
+  });
+});
+
+describe("opt-in auto-compact", () => {
+  const off = { autoCompact: false, autoCompactWindow: "330000" };
+  const on = { autoCompact: true, autoCompactWindow: "330000" };
+
+  it("keeps Claude from compacting on its own unless the instance switch is on", () => {
+    expect(sisoAutoCompactQuerySettings({}, off, undefined)).toMatchObject({
+      autoCompactEnabled: false,
+    });
+    expect(sisoAutoCompactQuerySettings({}, on, undefined)).toEqual({
+      autoCompactWindow: 330_000,
+      autoCompactEnabled: true,
+    });
+  });
+
+  it("turns it on at the thread's own point, which beats the instance's", () => {
+    expect(sisoAutoCompactQuerySettings({ autoCompactWindow: 500_000 }, off, 500_000)).toEqual({
+      autoCompactWindow: 500_000,
+      autoCompactEnabled: true,
+    });
+  });
+
+  it("leaves file-path settings and instanceless queries alone", () => {
+    expect(sisoAutoCompactQuerySettings("/tmp/s.json", off, undefined)).toBe("/tmp/s.json");
+    expect(sisoAutoCompactQuerySettings(undefined, undefined, undefined)).toBeUndefined();
   });
 });

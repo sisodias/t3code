@@ -1,4 +1,5 @@
 import { makeProviderTextDeltaCoalescer } from "./ProviderTextDeltaCoalescer.ts";
+import { sisoAutoCompactQuerySettings } from "../../siso/autoCompact.ts"; // siso:
 import {
   dynamicToolTitle,
   formatReadToolLabel,
@@ -997,15 +998,13 @@ export function makeClaudeQueryOptions(input: {
       : typeof input.sdkSettings === "object" && input.sdkSettings !== null
         ? ({ ...input.sdkSettings, ...selectionSettings } as ClaudeSdkSettings)
         : selectionSettings;
-  const effectiveQuerySettings =
-    input.settings?.autoCompactWindow === undefined ||
-    input.settings.autoCompactWindow.length === 0 ||
-    compiledSelection.settings.autoCompactWindow !== undefined // siso: the thread's own auto-compact wins
-      ? querySettings
-      : ({
-          ...(typeof querySettings === "object" && querySettings !== null ? querySettings : {}),
-          autoCompactWindow: Number(input.settings.autoCompactWindow),
-        } as ClaudeSdkSettings);
+  const effectiveQuerySettings = sisoAutoCompactQuerySettings(
+    querySettings,
+    input.settings,
+    typeof compiledSelection.settings.autoCompactWindow === "number"
+      ? compiledSelection.settings.autoCompactWindow
+      : undefined,
+  ); // siso: auto-compact is opt-in (apps/server/src/siso/autoCompact.ts)
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),

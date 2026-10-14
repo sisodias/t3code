@@ -19,3 +19,23 @@ export function sisoAutoCompactSetting(selection: ModelSelection): { autoCompact
   const window = sisoAutoCompactWindow(selection);
   return window === undefined ? {} : { autoCompactWindow: window };
 }
+
+/** SISO: whether Claude compacts on its own. Off unless the instance's "Auto-compact" is on or the thread set its
+    own point (both are points Shaan chose); when off, only the Compact button compacts. The instance's
+    "Auto-compact after" is the point when on, else Claude's default. Settings that are a file path pass through. */
+export function sisoAutoCompactQuerySettings<S extends object>(
+  querySettings: string | S | undefined,
+  instance: { readonly autoCompact: boolean; readonly autoCompactWindow: string } | undefined,
+  threadWindow: number | undefined,
+): string | S | undefined {
+  if (instance === undefined || typeof querySettings === "string") return querySettings;
+  const instanceWindow =
+    instance.autoCompactWindow.length > 0 && threadWindow === undefined
+      ? { autoCompactWindow: Number(instance.autoCompactWindow) }
+      : {};
+  return {
+    ...querySettings,
+    ...instanceWindow,
+    autoCompactEnabled: instance.autoCompact || threadWindow !== undefined,
+  } as S;
+}
