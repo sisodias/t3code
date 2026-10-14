@@ -314,6 +314,7 @@ import {
 import { cn, randomUUID } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { stackedThreadToast, toastManager } from "./ui/toast";
+import { ThreadPagesStrip } from "../siso/ThreadPages"; // siso: console pages strip
 import { sisoSendFailed, sisoWatchSend } from "../siso/sendWatch"; // siso: a send never goes quiet
 import {
   decodeProjectScriptKeybindingRule,
@@ -11541,6 +11542,8 @@ export default function ChatView(props: ChatViewProps) {
                 }}
               />
             </div>
+            {/* siso: pages this thread's agent posted to the SISO console (apps/web/src/siso/ThreadPages.tsx) */}
+            <ThreadPagesStrip threadRef={routeThreadRef} />
             {/* Messages Wrapper */}
             <div className="relative flex min-h-0 flex-1 flex-col bg-background">
               {/* Messages — LegendList handles virtualization and scrolling internally */}

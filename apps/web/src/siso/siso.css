@@ -566,3 +566,76 @@ html:not(.dark) {
   color: var(--color-foreground);
   background: rgb(255 255 255 / 0.08);
 }
+
+/* Console pages on a thread and its seat page (ThreadPages.tsx). */
+.siso-pages {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  overflow: hidden;
+}
+.siso-pages[data-expanded] {
+  flex-wrap: wrap;
+}
+.siso-pages__label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-foreground);
+}
+.siso-pages__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 6px #38bdf8;
+}
+.siso-pages__chip,
+.siso-pages__row,
+.siso-pages__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  border-radius: 6px;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.siso-pages__chip {
+  max-width: 260px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+}
+.siso-pages__more {
+  flex: none;
+  padding: 2px 6px;
+  color: var(--muted-foreground);
+}
+.siso-pages__row {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  font-size: 13px;
+  text-align: left;
+}
+.siso-pages__chip:hover,
+.siso-pages__row:hover,
+.siso-pages__more:hover {
+  background: var(--accent);
+}
+.siso-pages__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.siso-pages__time {
+  flex: none;
+  color: var(--muted-foreground);
+}

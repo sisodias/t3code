@@ -23,6 +23,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { faceFor, useAgentBase, type SisoAgent } from "./agentBase";
 import { AgentFace } from "./halo-face/living-assets";
+import { SeatPages } from "./ThreadPages";
 
 export type Task = { id: string; title: string; status: string; by?: string; updated?: string };
 type SeatData = {
@@ -382,6 +383,10 @@ export function SisoSeatPage({ name }: { name: string }) {
             <HubBoard />
           </Section>
         ) : null}
+
+        <Section title="Pages">
+          <SeatPages threadRef={own ? scopeThreadRef(own.environmentId, own.id) : undefined} />
+        </Section>
 
         <Section title="Brief">
           {data?.brief ? (
