@@ -31,8 +31,10 @@ import * as ServerHttp from "./http.ts";
 import { layerSisoVoiceRoute } from "./siso/voiceRoute.ts"; // siso: composer mic
 import { layerSisoUpdateRoute, layerSisoVersionRoute } from "./siso/versionRoute.ts"; // siso: version chip
 import {
+  layerSisoAgentsRoute,
   layerSisoServersRoute,
   layerSisoTokensRoute,
+  layerSisoWorkspaceLogoRoute,
   layerSisoUsageRoute,
 } from "./siso/usageRoute.ts"; // siso: plans in the context hover
 import {
@@ -728,6 +730,8 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoUsageRoute, // siso: plans in the context hover (apps/server/src/siso/usageRoute.ts)
     layerSisoTokensRoute, // siso: spend panel on the Usage page
     layerSisoServersRoute, // siso: Servers page
+    layerSisoAgentsRoute, // siso: org tree, reachable from a phone
+    layerSisoWorkspaceLogoRoute, // siso: org tree logos
     layerSisoSeatRoute, // siso: seat page (apps/server/src/siso/seatRoute.ts)
     layerSisoSeatTaskRoute, // siso: seat page add task
     layerSisoHubsRoute, // siso: hub board on ECOSYSTEM's seat page

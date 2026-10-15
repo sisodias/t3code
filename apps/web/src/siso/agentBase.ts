@@ -1,8 +1,9 @@
-// SISO: the agent infrastructure's live state, read from Agent Base's node on the laptop (127.0.0.1:5401): every agent
-// (seats, owners, where each runs) and the nav's workspaces (the folders). T3 draws it; Agent Base still runs the agents.
+// SISO: the agent infrastructure's live state, read from Agent Base's node on the laptop (127.0.0.1:5401) through this
+// server's relay (apps/server/src/siso/usageRoute.ts), so a phone sees it too: every agent (seats, owners, where each
+// runs) and the nav's workspaces (the folders). T3 draws it; Agent Base still runs the agents.
 import { useEffect, useState } from "react";
 
-export const AGENT_BASE = "http://127.0.0.1:5401";
+import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 
 export type SisoStatus = "working" | "needs" | "done" | "idle" | "failed";
 
@@ -55,7 +56,8 @@ let etag = "";
 async function pull() {
   if (document.visibilityState === "hidden") return;
   try {
-    const res = await fetch(`${AGENT_BASE}/api/agents`, {
+    const res = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/siso/agents"), {
+      credentials: "include",
       cache: "no-store",
       headers: etag ? { "if-none-match": etag } : {},
     });
