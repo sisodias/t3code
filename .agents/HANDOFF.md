@@ -2,6 +2,18 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 15 Oct, 20:45 (AGENT-BASE): unread seats, SISO Code rail icon, #67 install
+
+- Org tree: a seat (and each thread folded under it) whose latest finished run is newer than T3's seen-watermark shows a
+  green name and dot (#66, installed laptop-c080a7d0 at 18:24); opening the thread clears it. Running seats never show
+  it. Headless check on live: the 7 green seats matched the database exactly; opening CAMS-LAPTOP cleared it, and
+  `t3_thread_organize mark_unread` put it back. Seat threads are not in T3's thread list, so that MCP action, not the
+  context menu, is the way to re-mark one. The name now uses the theme's success colour (light #4ade80 was pale).
+- Agent Base rail: SISO Code has its own living icon, an editor window with </> brackets (agent-base #202, live 92bdf7ab).
+- #64 (generated titles never rename a seat) and #65 (a pinned seat always opens its pinned thread) went in at 18:24 too.
+- Install rule in practice: `release.sh install` refuses unless the main checkout's HEAD equals its local origin/main,
+  so do not `git fetch` in any worktree of this repo while a queued install waits.
+
 ## 15 Oct, 15:55 (AGENT-BASE): Agent Zero's 14:50 order, all installed (laptop-c4c13cc4, 15:52 +07)
 
 - Seats never auto-settle (#57); a seat turn cut by a crash resumes itself, failed or cancelled (#59); a full disk drops

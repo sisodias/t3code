@@ -296,8 +296,8 @@
 /* A finished reply not opened yet: green name and dot until the thread is opened. */
 .siso-org__dot.is-unread,
 .siso-org__unread {
-  background: #4ade80;
-  box-shadow: 0 0 6px rgb(74 222 128 / 0.7);
+  background: var(--color-success);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--color-success) 70%, transparent);
 }
 .siso-org__unread {
   flex: none;
@@ -308,7 +308,8 @@
 .siso-org__owner.is-unread b,
 .siso-org__zero.is-unread b,
 .siso-org__thread.is-unread .siso-org__thread-title {
-  color: #4ade80;
+  /* The theme's success text colour: readable on light and dark (light #4ade80 was too pale). */
+  color: var(--color-success-foreground);
 }
 @keyframes siso-dot-pulse {
   50% {
