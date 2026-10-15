@@ -2,6 +2,17 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 15 Oct, 15:55 (AGENT-BASE): Agent Zero's 14:50 order, all installed (laptop-c4c13cc4, 15:52 +07)
+
+- Seats never auto-settle (#57); a seat turn cut by a crash resumes itself, failed or cancelled (#59); a full disk drops
+  log lines instead of killing the server (#60); Agent Base top bar says "Disk nearly full: N GB free" under 5 GB
+  (agent-base #194, live 66e93e98). Always full access + composer prompt bank + stuck-run watchdog (#62): a running run
+  with no turn item for 10 min, nothing running in it and no pending question is interrupted without holding the queue.
+- Proved in sandbox `_data/worktrees/siso-code/seat-proof` (copied DB): seat stayed unsettled while control settled;
+  failed run 113 resumed as 114 "SISO Code crashed at 15:26 and resumed this turn"; real server started on a 0-byte
+  volume stayed up and logged "disk was full: 22 log write(s) dropped"; no mode picker, prompt "deeper" inserts.
+- Watchdog risk to watch: a model thinking silently for 10+ min with no tool running would be interrupted.
+
 ## 15 Oct, 12:20 (AGENT-BASE): chat stops jumping
 
 - Shaan: the chat "spazzes out" at the bottom and top. #54: the composer flapped collapsed/expanded on every wheel
