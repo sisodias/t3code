@@ -26,6 +26,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover"
 import { composerFloatingLayerProps } from "../components/chat/composerEventScope";
 import { AUTO_COMPACT_PRESETS, readAutoCompact, withAutoCompact } from "./autoCompact";
 import { SisoPlans } from "./PlansCard";
+import { SisoPromptBank } from "./PromptBank";
 
 type Tone = "ok" | "warn" | "hot";
 const toneOf = (pct: number): Tone => (pct >= 80 ? "hot" : pct >= 60 ? "warn" : "ok");
@@ -42,6 +43,7 @@ export function SisoComposerHud(props: {
   settings: UnifiedSettings;
   getPrompt: () => string;
   setPrompt: (prompt: string) => void;
+  insertPrompt: (text: string) => void;
 }) {
   const status = props.providers.find((p) => p.instanceId === props.instanceId);
   const windows = status?.usageLimits?.windows ?? [];
@@ -53,6 +55,7 @@ export function SisoComposerHud(props: {
       {session || weekly ? (
         <PlansRings session={session} weekly={weekly} instanceId={props.instanceId} />
       ) : null}
+      <SisoPromptBank getPrompt={props.getPrompt} insertPrompt={props.insertPrompt} />
       <SisoVoiceButton getPrompt={props.getPrompt} setPrompt={props.setPrompt} />
     </div>
   );

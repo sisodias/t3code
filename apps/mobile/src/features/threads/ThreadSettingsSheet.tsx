@@ -192,6 +192,9 @@ function ProviderHeader(props: {
 }
 
 /** Compact row that opens a single-choice submenu panel. */
+// siso: the Runtime row is hidden; the server runs every thread full-access.
+const SISO_ALWAYS_FULL_ACCESS = true;
+
 function DisclosureRow(props: {
   readonly label: string;
   readonly value: string | undefined;
@@ -954,17 +957,20 @@ function ThreadSettingsOptionsItem(props: {
             </Animated.View>
           );
         })}
-        <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
-          <DisclosureRow
-            isLast
-            label="Runtime"
-            value={
-              session.runtimeModeChoices.find((choice) => choice.mode === session.runtimeMode)
-                ?.label
-            }
-            onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
-          />
-        </Animated.View>
+        {/* siso: every thread runs full-access (apps/server/src/siso/alwaysFullAccess.ts), so no Runtime row */}
+        {SISO_ALWAYS_FULL_ACCESS ? null : (
+          <Animated.View layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}>
+            <DisclosureRow
+              isLast
+              label="Runtime"
+              value={
+                session.runtimeModeChoices.find((choice) => choice.mode === session.runtimeMode)
+                  ?.label
+              }
+              onPress={() => props.onOpenSubmenu({ kind: "runtime" })}
+            />
+          </Animated.View>
+        )}
       </Animated.View>
 
       <Text className="px-5 pb-2 pt-7 text-sm font-t3-medium text-foreground-muted">Catalog</Text>

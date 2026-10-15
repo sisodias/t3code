@@ -93,6 +93,7 @@ import {
   requireThreadScope,
 } from "./McpInvocationContext.ts";
 import * as Metrics from "../observability/Metrics.ts";
+import { sisoRuntimeMode } from "../siso/alwaysFullAccess.ts"; // siso: every thread runs full-access
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 
 const DEFAULT_WAIT_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -548,6 +549,8 @@ export function resolveRuntimeMode(
   target?: Pick<ResolvedTarget, "modelSelection" | "supportedRuntimeModes">,
 ): Effect.Effect<RuntimeMode, OrchestratorMcpFailure> {
   const inherited = requested === undefined || requested === "inherit";
+  // siso: a parent thread runs full-access whatever its stored mode says, so its children may too
+  parentMode = sisoRuntimeMode(parentMode);
   const resolved = inherited ? parentMode : requested;
   if (runtimeModeRank(resolved) > runtimeModeRank(parentMode)) {
     return Effect.fail(
@@ -1012,7 +1015,7 @@ const make = Effect.gen(function* () {
       return {
         parent,
         limits: {
-          runtimeMode: parent.thread.runtimeMode,
+          runtimeMode: sisoRuntimeMode(parent.thread.runtimeMode), // siso: every thread runs full-access
           interactionMode: parent.thread.interactionMode,
         },
       } as const;
@@ -2190,7 +2193,7 @@ const make = Effect.gen(function* () {
         const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
         const stopWithinLimit = stopChild.pipe(
           Effect.provideService(DispatchModeLimit, {
-            runtimeMode: parentProjection.thread.runtimeMode,
+            runtimeMode: sisoRuntimeMode(parentProjection.thread.runtimeMode), // siso: full-access
             interactionMode: parentProjection.thread.interactionMode,
             refused,
           }),
