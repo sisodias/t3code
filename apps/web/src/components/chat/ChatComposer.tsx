@@ -149,7 +149,7 @@ import {
 import type { ThreadSyncPhase } from "../../threadSync";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerSurface } from "./ComposerSurface";
-import { SisoComposerHud } from "../../siso/ComposerHud"; // siso: composer HUD
+import { SisoComposerHud, SisoVoiceButton } from "../../siso/ComposerHud"; // siso: composer HUD
 import {
   ComposerBannerStack,
   type ComposerBannerStackContent,
@@ -7045,6 +7045,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         : "Ask anything...")}
                 </button>
                 {collapsedComposerImagePreviews}
+                <SisoVoiceButton
+                  getPrompt={() => promptRef.current}
+                  setPrompt={setPromptFromTraits}
+                />
+                {/* siso: the mic beside send on the phone's resting composer */}
                 <button
                   type="button"
                   data-chat-composer-transition-actions="true"
