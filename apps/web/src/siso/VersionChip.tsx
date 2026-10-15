@@ -55,6 +55,13 @@ export function SisoVersionChip() {
     [],
   );
 
+  // siso: agents mid-turn when Update was clicked; the next click within 15 s updates anyway
+  const [busy, setBusy] = useState<number | null>(null);
+  useEffect(() => {
+    if (busy === null) return;
+    const timer = window.setTimeout(() => setBusy(null), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [busy]);
   const update = version?.update ?? null;
   const running = asked !== null || update?.state === "running";
 
@@ -80,14 +87,21 @@ export function SisoVersionChip() {
   if (!version?.sha) return null;
   const ahead = version.behind ?? 0;
   const start = async () => {
+    const force = busy !== null; // siso: a second click within 15 s of the warning goes ahead
+    setBusy(null);
     setAsked(version.tag);
     try {
-      const res = await fetch(resolvePrimaryEnvironmentHttpUrl("/api/siso/update"), {
-        method: "POST",
-        credentials: "include",
-      });
+      const res = await fetch(
+        resolvePrimaryEnvironmentHttpUrl("/api/siso/update", force ? { force: "1" } : undefined),
+        { method: "POST", credentials: "include" },
+      );
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        const body = (await res.json().catch(() => ({}))) as { error?: string; busy?: number };
+        if (res.status === 409 && typeof body.busy === "number") {
+          setAsked(null);
+          setBusy(body.busy);
+          return;
+        }
         throw new Error(body.error ?? `Update failed (${res.status})`);
       }
       pull();
@@ -116,15 +130,18 @@ export function SisoVersionChip() {
   const minutes = update ? Math.max(0, Math.round((now - update.startedAt) / 60_000)) : 0;
   const failed = recent && update?.state === "failed";
   const updated = recent && update?.state === "done" && update.to === version.tag;
-  const label = running
-    ? `Updating · ${update?.state === "running" ? update.phase : "starting"}${minutes > 0 ? ` ${minutes}m` : ""}`
-    : failed
-      ? "Update failed"
-      : updated && update?.from !== update?.to
-        ? `Updated · ${short(version.tag)}`
-        : ahead > 0
-          ? `Update · ${ahead} new`
-          : `v${version.sha.slice(0, 7)}`;
+  const label =
+    busy !== null
+      ? `${busy} agent turn${busy === 1 ? "" : "s"} running; updating restarts SISO Code and cuts ${busy === 1 ? "it" : "them"}. Click again to update anyway`
+      : running
+        ? `Updating · ${update?.state === "running" ? update.phase : "starting"}${minutes > 0 ? ` ${minutes}m` : ""}`
+        : failed
+          ? "Update failed"
+          : updated && update?.from !== update?.to
+            ? `Updated · ${short(version.tag)}`
+            : ahead > 0
+              ? `Update · ${ahead} new`
+              : `v${version.sha.slice(0, 7)}`;
   const tip = running
     ? `Building main and installing it (now ${update?.phase ?? "starting"}); the page reloads onto the new build`
     : failed
@@ -149,7 +166,7 @@ export function SisoVersionChip() {
                     : "ghost-muted"
               }
               disabled={running}
-              onClick={() => (ahead > 0 || failed) && void start()}
+              onClick={() => (ahead > 0 || failed || busy !== null) && void start()}
               data-testid="siso-version-chip"
             />
           }
