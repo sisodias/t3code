@@ -77,6 +77,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import { sisoSessionsWithBackgroundWork } from "../siso/settleKeepsWake.ts"; // siso
 
 import * as ProjectStore from "./ProjectStore.ts";
 import {
@@ -3377,9 +3378,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // so for settle this only ever stops an idle session; commands are
     // decided serially against the projection, so a turn start that
     // re-engages the thread cannot race this detach.
+    // siso: a settle keeps a session whose background work still runs, so its wake is not lost (settleKeepsWake.ts).
+    const sisoBusySessionIds =
+      command.type === "thread.settle"
+        ? sisoSessionsWithBackgroundWork(providerContext?.providerThreads ?? [])
+        : new Set<string>();
     const detachSessionIds = new Set(
       command.type === "thread.archive" || command.type === "thread.settle"
-        ? (providerContext?.providerSessions ?? []).map((session) => session.id)
+        ? (providerContext?.providerSessions ?? [])
+            .filter((session) => !sisoBusySessionIds.has(session.id))
+            .map((session) => session.id)
         : command.type === "thread.metadata.update" &&
             command.worktreePath !== undefined &&
             command.worktreePath !== thread.worktreePath
