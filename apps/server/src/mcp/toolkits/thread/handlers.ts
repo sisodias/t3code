@@ -21,6 +21,7 @@ import {
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
+import { isSisoSeatThread } from "../../../siso/seatThreads.ts"; // siso: seats never auto-settle
 import { ThreadToolkit } from "./tools.ts";
 
 function queueEntry(
@@ -295,6 +296,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { threads, projection, caller } = yield* readThread(input.threadId);
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
       if (input.action === "settle") {
+        // siso: an owner seat settles by hand only (apps/server/src/siso/seatThreads.ts)
+        if (isSisoSeatThread(projection.thread.id)) {
+          return yield* new OrchestratorMcpFailure({
+            code: "invalid_request",
+            message: "This thread is an owner seat; only Shaan settles a seat, by hand.",
+          });
+        }
         return yield* threads
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
