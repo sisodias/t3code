@@ -284,9 +284,15 @@ export const make = Effect.gen(function* () {
           cancelledBackgroundNativeIds.add(item.nativeItemRef.nativeId);
         }
       };
+      const continuationRun =
+        continueAfterRestart && trigger === "startup"
+          ? restartContinuationRun(projection, now)
+          : undefined;
       // Queued runs have not started provider work. Preserve their execution
       // identities and order, but require explicit consent before draining them.
+      // siso: a continued thread is consent already; its queue drains after the continuation.
       for (const run of projection.runs) {
+        if (continuationRun !== undefined) break;
         if (run.status !== "queued" || run.queueHeld === true) continue;
         events.push({
           id: yield* allocateEventId(),
@@ -559,10 +565,6 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(projection, now)
-          : undefined;
       const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
         ? [
             {

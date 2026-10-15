@@ -5021,6 +5021,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                     }),
                 ),
               );
+        // siso: a person queueing behind a live run is consent to drain the held queue,
+        // so messages held by a restart or Stop deliver after it instead of waiting silently.
+        const releasesHeldQueue = worktreeMissingRun === undefined && command.createdBy === "user";
         const run: OrchestrationV2Run = {
           id: runId,
           threadId: command.threadId,
@@ -5033,9 +5036,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           activeAttemptId: attemptId,
           status: "queued",
           ...(worktreeMissingRun !== undefined ||
-          projection.runs.some(
-            (candidate) => candidate.status === "queued" && candidate.queueHeld === true,
-          )
+          (!releasesHeldQueue &&
+            projection.runs.some(
+              (candidate) => candidate.status === "queued" && candidate.queueHeld === true,
+            ))
             ? { queueHeld: true }
             : {}),
           queuePosition:
@@ -5118,6 +5122,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             occurredAt: now,
             payload: queuedProviderThread,
           });
+        }
+        if (releasesHeldQueue) {
+          for (const held of projection.runs) {
+            if (held.status !== "queued" || held.queueHeld !== true) continue;
+            yield* emitEvent({
+              type: "run.updated",
+              threadId: command.threadId,
+              runId: held.id,
+              providerInstanceId: held.providerInstanceId,
+              occurredAt: now,
+              payload: { ...held, queueHeld: false },
+            });
+          }
         }
         yield* emitEvent({
           type: "run.created",
