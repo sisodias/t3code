@@ -2,6 +2,16 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 15 Oct, 12:20 (AGENT-BASE): chat stops jumping
+
+- Shaan: the chat "spazzes out" at the bottom and top. #54: the composer flapped collapsed/expanded on every wheel
+  reversal near the end (24 px rested it, a scroll down at the end restored it; ~94 px timeline move each time).
+  Collapse now needs 64 px and waits 600 ms after an expand. Headless copy, 60 wheel events of ±30 px: 60 toggles and
+  CLS 3.53 before, 0 after. The Pages strip no longer clears and pops back on thread open. Not covered: a live
+  streaming reply (the copy has none); T3's own row re-measure drifts ~134 px scrolling to the top of a long thread.
+- Install coming: laptop-e36a73a5, first idle window after 13:48 +07 (laptop-3119d70a went in at 11:47 via the Update
+  chip). Sandbox worktree `_data/worktrees/siso-code/scroll-jitter` holds the repro script `/tmp/sj/alt.mjs`.
+
 ## 15 Oct, 11:45 (AGENT-BASE): fewer restarts
 
 - 8 installs this morning (08:03-10:18 +07) each cancelled every running turn. Rule now: batch fixes, install at most
