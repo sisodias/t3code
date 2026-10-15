@@ -3,7 +3,7 @@
 > **SISO (read first).** This is SISO Code, SISO's fork. AGENT-BASE integrates it; any SISO seat may build here what its
 > own product needs (a tab, a hook, an icon): SISO changes go in the `siso/` folder and on a `siso/<seat>-<topic>` branch,
 > then a PR, which AGENT-BASE (or you, under standing authorization) merges. The `siso/` folder says where the code goes,
-> not who writes it (Shaan, 15 Oct: "certain agents saying, oh we can't build anything, it has to only be agent-based,
+> not who writes it, and it is no fence: a small hook outside it that your product needs is fine too (Shaan, 15 Oct: "certain agents saying, oh we can't build anything, it has to only be agent-based,
 > that's so retarded"). Never park such work as an ask and wait. Where work stands: `.agents/HANDOFF.md`, `siso/PLAN.md`.
 
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity) and serves web, desktop, and mobile clients.
