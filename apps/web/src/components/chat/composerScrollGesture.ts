@@ -2,6 +2,9 @@ export type ComposerScrollGestureState = {
   accumulatedDeltaPx: number;
   collapseSuppressed: boolean;
   lastEventAt: number;
+  // siso: no collapse before this time; set when the composer expands at the timeline end, so trackpad jitter at
+  // the bottom can't flap it between collapsed and expanded (each flap moves the timeline by ~94 px).
+  collapseHeldUntil?: number;
 };
 
 export function shouldCollapseComposerForScrollKey(input: {
@@ -61,6 +64,7 @@ export function recordComposerScrollGestureEvent(
   state.lastEventAt = input.now;
   if (
     state.collapseSuppressed ||
+    input.now < (state.collapseHeldUntil ?? Number.NEGATIVE_INFINITY) || // siso: settle after an expand
     !input.collapseEligible ||
     !input.canScrollInGestureDirection ||
     input.scrollsTowardLogicalEnd

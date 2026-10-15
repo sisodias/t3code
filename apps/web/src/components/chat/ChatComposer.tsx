@@ -417,7 +417,9 @@ const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
 
-const COMPOSER_SCROLL_COLLAPSE_THRESHOLD_PX = 24;
+// siso: was 24; a deliberate scroll, not trackpad jitter at the bottom, rests the composer
+const COMPOSER_SCROLL_COLLAPSE_THRESHOLD_PX = 64;
+const SISO_COMPOSER_COLLAPSE_HOLD_AFTER_EXPAND_MS = 600;
 const COMPOSER_SCROLL_GESTURE_RESET_MS = 120;
 const COMPOSER_RESTING_TRANSITION_CLEANUP_BUFFER_MS = 50;
 const COMPOSER_RESTING_TRANSITION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -6455,7 +6457,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       focusAt: (cursor: number) => {
         composerEditorRef.current?.focusAt(cursor);
       },
-      restoreAfterTimelineReachedEnd,
+      restoreAfterTimelineReachedEnd: () => {
+        // siso: hold off re-collapsing briefly, or a back-and-forth wheel at the end flaps the composer
+        composerScrollGestureRef.current.collapseHeldUntil =
+          window.performance.now() + SISO_COMPOSER_COLLAPSE_HOLD_AFTER_EXPAND_MS;
+        restoreAfterTimelineReachedEnd();
+      },
       collapseForTimelineScrollKey: (key) => {
         const scrollNode = getTimelineScrollableNode();
         if (
