@@ -120,4 +120,14 @@ describe("composer scroll gesture", () => {
     expect(record(state, 20, { scrollsTowardLogicalEnd: true })).toBe(false);
     expect(record(state, 40, { deltaPx: 10 })).toBe(false);
   });
+
+  // siso: a back-and-forth wheel at the end used to flap the composer on every reversal
+  it("holds off a collapse until the hold after an expand runs out", () => {
+    const state = createComposerScrollGestureState();
+    state.collapseHeldUntil = 600;
+
+    expect(record(state, 100)).toBe(false);
+    expect(record(state, 140)).toBe(false);
+    expect(record(state, 600)).toBe(true);
+  });
 });

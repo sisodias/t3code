@@ -14,6 +14,9 @@ export type ConsolePage = { id: string; title: string; kind: string; ts: string;
 const SEEN_KEY = "siso.pages.seen.";
 const POLL_MS = 30_000;
 const STRIP_MAX = 4;
+// The last list read per thread, so reopening a thread draws its strip at once instead of popping it in a moment
+// later and pushing the messages down.
+const lastPages = new Map<string, ConsolePage[]>();
 
 const ago = (iso: string) => {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60_000);
@@ -29,11 +32,11 @@ const ago = (iso: string) => {
 export function useThreadPages(threadRef: ScopedThreadRef | null | undefined) {
   const primary = usePrimaryEnvironmentId();
   const thread = threadRef && threadRef.environmentId === primary ? threadRef.threadId : null;
-  const [pages, setPages] = useState<ConsolePage[]>([]);
+  const [pages, setPages] = useState<ConsolePage[]>(() => (thread && lastPages.get(thread)) || []);
   const [seen, setSeen] = useState("");
 
   useEffect(() => {
-    setPages([]);
+    setPages((thread && lastPages.get(thread)) || []);
     if (!thread) return;
     setSeen(localStorage.getItem(SEEN_KEY + thread) ?? "");
     let live = true;
@@ -43,7 +46,13 @@ export function useThreadPages(threadRef: ScopedThreadRef | null | undefined) {
           credentials: "include",
           cache: "no-store",
         });
-        if (res.ok && live) setPages(((await res.json()) as { pages: ConsolePage[] }).pages);
+        if (!res.ok || !live) return;
+        const next = ((await res.json()) as { pages: ConsolePage[] }).pages;
+        // Same list as before: keep the old array so a 30 s pull redraws nothing.
+        const before = lastPages.get(thread);
+        if (before && JSON.stringify(before) === JSON.stringify(next)) return;
+        lastPages.set(thread, next);
+        setPages(next);
       } catch {
         // Console or server away: keep the last list; the next pull retries.
       }
