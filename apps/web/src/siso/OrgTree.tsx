@@ -46,7 +46,6 @@ import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { toastManager } from "../components/ui/toast";
 import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
 import {
-  AGENT_BASE,
   faceFor,
   useAgentBase,
   type SisoAgent,
@@ -294,7 +293,7 @@ function Logo({
         <WorkspaceMark brand={w.id as "halo"} size={22} />
       ) : w.logo && !missing ? (
         <img
-          src={`${AGENT_BASE}/api/workspace-logos/${w.id}`}
+          src={resolvePrimaryEnvironmentHttpUrl("/api/siso/workspace-logo", { id: w.id })}
           alt=""
           onError={() => setMissing(true)}
         />
