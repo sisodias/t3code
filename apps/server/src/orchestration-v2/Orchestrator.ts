@@ -277,6 +277,10 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  // siso: startup drain that leaves threads awaiting a restart continuation to it.
+  readonly resumeQueuedRunsExcept: (
+    skipThreadIds: ReadonlyArray<ThreadId>,
+  ) => Effect.Effect<number, OrchestratorV2Error>;
   /** Startup pass that settles delegated-task results and deliveries runs left behind. */
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   /** Settles a delegated child whose restart continuation of `sourceRunId` declined or failed. */
@@ -1909,37 +1913,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }).pipe(Effect.catch((cause) => failQueuedRunStart(threadId, cause)));
 
-  const resumeQueuedRuns = Effect.gen(function* () {
-    const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
-    let resumed = 0;
-    for (const threadId of threadIds) {
-      const resumedThread = yield* Effect.gen(function* () {
-        if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-        yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
-        return true;
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Failed to resume queued V2 run after recovery", {
-            threadId,
-            cause,
-          }).pipe(Effect.as(false)),
-        ),
-      );
-      if (resumedThread) {
-        resumed += 1;
+  const resumeQueuedRunsExcept = (skipThreadIds: ReadonlyArray<ThreadId>) =>
+    Effect.gen(function* () {
+      const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
+      let resumed = 0;
+      for (const threadId of threadIds) {
+        if (skipThreadIds.includes(threadId)) continue;
+        const resumedThread = yield* Effect.gen(function* () {
+          if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
+          yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
+          return true;
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to resume queued V2 run after recovery", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (resumedThread) {
+          resumed += 1;
+        }
       }
-    }
-    return resumed;
-  }).pipe(
-    Effect.mapError(
-      (cause) =>
-        new OrchestratorDispatchError({
-          commandId: CommandId.make("command:system:resume-queued-runs"),
-          commandType: "message.dispatch",
-          cause,
-        }),
-    ),
-  );
+      return resumed;
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new OrchestratorDispatchError({
+            commandId: CommandId.make("command:system:resume-queued-runs"),
+            commandType: "message.dispatch",
+            cause,
+          }),
+      ),
+    );
+  const resumeQueuedRuns = resumeQueuedRunsExcept([]);
 
   const dispatchDelegatedTaskCompletionDeliveryResolution = (
     command: Extract<
@@ -11401,6 +11408,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    resumeQueuedRunsExcept,
     recoverDelegatedTasks,
     recoverDelegatedTask,
     delegatedTaskResultPending,
@@ -11549,6 +11557,14 @@ const layerUnavailable: Layer.Layer<OrchestratorV2> = Layer.succeed(
         cause: "Orchestration V2 live runtime is not configured.",
       }),
     ),
+    resumeQueuedRunsExcept: () =>
+      Effect.fail(
+        new OrchestratorDispatchError({
+          commandId: CommandId.make("command:system:resume-queued-runs"),
+          commandType: "message.dispatch",
+          cause: "Orchestration V2 live runtime is not configured.",
+        }),
+      ),
     recoverDelegatedTasks: Effect.void,
     recoverDelegatedTask: () => Effect.void,
     delegatedTaskResultPending: () => Effect.succeed(false),
