@@ -18,6 +18,7 @@ import { useComposerDraftStore, type ComposerThreadTarget } from "../composerDra
 import { type ContextWindowSnapshot, formatContextWindowTokens } from "../lib/contextWindow";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { Button } from "../components/ui/button";
+import { toastManager } from "../components/ui/toast";
 import { Switch } from "../components/ui/switch";
 import { usePersistEnvironmentProviderInstanceMutation } from "../hooks/useSettings";
 import { useEnvironmentScope } from "../state/session";
@@ -52,7 +53,7 @@ export function SisoComposerHud(props: {
       {session || weekly ? (
         <PlansRings session={session} weekly={weekly} instanceId={props.instanceId} />
       ) : null}
-      <VoiceButton getPrompt={props.getPrompt} setPrompt={props.setPrompt} />
+      <SisoVoiceButton getPrompt={props.getPrompt} setPrompt={props.setPrompt} />
     </div>
   );
 }
@@ -302,8 +303,9 @@ function LimitRing({ window, short }: { window: ServerProviderUsageWindow; short
 
 type VoicePhase = "idle" | "listening" | "writing";
 
-/** Tap to dictate, tap again to stop; Esc cancels. Text lands at the end of the box. */
-function VoiceButton({
+/** Tap to dictate, tap again to stop; Esc cancels. Text lands at the end of the box. Also beside send on the phone's
+    resting composer (ChatComposer.tsx), where the HUD is hidden. A failure toasts: a phone has no hover title. */
+export function SisoVoiceButton({
   getPrompt,
   setPrompt,
 }: {
@@ -337,7 +339,9 @@ function VoiceButton({
         }
         setError(null);
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Voice failed");
+        const message = cause instanceof Error ? cause.message : "Voice failed";
+        setError(message);
+        toastManager.add({ type: "error", title: "Dictation failed", description: message });
       } finally {
         setPhase("idle");
       }
@@ -367,7 +371,9 @@ function VoiceButton({
       setError(null);
       setPhase("listening");
     } catch {
-      setError("The microphone is blocked or missing.");
+      const message = "The microphone is blocked or missing. Allow it for this site and try again.";
+      setError(message);
+      toastManager.add({ type: "error", title: "No microphone", description: message });
     }
   }, [transcribe]);
 
