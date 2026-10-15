@@ -57,6 +57,8 @@ function makeProjection() {
         providerThreadId,
         activeAttemptId: attemptId,
         status: "running",
+        // Before the test clock's epoch, so no fixture counts as a recent restart resume.
+        requestedAt: DateTime.makeUnsafe("1969-12-01T00:00:00.000Z"),
       },
     ],
     providerThreads: [
@@ -762,6 +764,32 @@ it.effect("tells a turn cut mid-way about the background work it lost", () =>
     assert.lengthOf(texts, 1);
     assert.include(texts[0]!, "Background reviewer");
     assert.isTrue(texts[0]!.endsWith("Continue where you left off."));
+  }),
+);
+
+// siso: one visible restart row per thread per 30 min; a repeat still resumes, quietly.
+it.effect.each([
+  [10, true],
+  [40, false],
+] as const)("marks a resume %i min after the last one quiet: %s", ([minutesAgo, quiet]) =>
+  Effect.gen(function* () {
+    const earlierContinuation = {
+      id: RunId.make("run:earlier-continuation"),
+      ordinal: 3,
+      providerInstanceId: instanceId,
+      providerThreadId,
+      status: "completed",
+      restartContinuationOfRunId: RunId.make("run:before-earlier-restart"),
+      requestedAt: DateTime.subtract(yield* DateTime.now, { minutes: minutesAgo }),
+      completedAt: DateTime.makeUnsafe("2026-10-03T10:00:00.000Z"),
+    };
+    const cut = cutMidTurn({ completedAt: DateTime.makeUnsafe("2026-10-03T10:05:00.000Z") });
+    const [resumed] = yield* continuationDispatches({
+      ...cut,
+      runs: [...cut.runs, earlierContinuation],
+    } as unknown as OrchestrationV2ThreadProjection);
+    assert.equal(resumed?.text, "Continue where you left off.");
+    assert.equal(resumed?.notification?.quiet, quiet ? true : undefined);
   }),
 );
 

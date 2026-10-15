@@ -1198,6 +1198,8 @@ export const OrchestrationV2Notification = Schema.Struct({
   outcome: Schema.Literals(["completed", "failed", "cancelled", "updated", "unknown"]),
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  // siso: kept for the inspector but left out of the timeline (a repeat restart resume).
+  quiet: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 

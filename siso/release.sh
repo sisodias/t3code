@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Build main as it stands and publish the laptop copy (server, its node_modules, the web files as dist/client) as a
-# GitHub release laptop-<sha>; `release.sh install` then installs it here (siso/install-laptop.sh).
+# GitHub release laptop-<sha>; `release.sh install [--force-now|--dry-run]` then installs it here (siso/install-laptop.sh).
 set -eu
 cd "${0:A:h}/.."
 export PATH=/opt/homebrew/opt/node@22/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin
@@ -18,5 +18,5 @@ if ! gh release view "$tag" -R sisodias/siso-code >/dev/null 2>&1; then
     --title "SISO Code for the laptop ($tag)" --notes "Production build of main; installed by siso/install-laptop.sh."
   trash "$out"
 fi
-[ "${1:-}" = install ] && exec "${0:A:h}/install-laptop.sh" "$tag"
+[ "${1:-}" = install ] && shift && exec "${0:A:h}/install-laptop.sh" "$@" "$tag"
 echo "published $tag"
