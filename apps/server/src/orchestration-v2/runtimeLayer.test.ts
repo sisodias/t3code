@@ -278,7 +278,7 @@ const layerTest = Layer.mergeAll(
   Layer.provide(SqlitePersistence.layerMemory),
   Layer.provide(layerCheckpointStoreTest),
   Layer.provide(layerServerConfig),
-  Layer.provide(ServerSettings.layerTest()),
+  Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
@@ -4193,6 +4193,12 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     "preserves and holds queued messages across %s until explicitly resumed",
     (trigger) =>
       Effect.gen(function* () {
+        // siso: the hold applies only when threads do not continue after server updates.
+        const settings = yield* ServerSettings.ServerSettingsService;
+        yield* settings.updateSettings({ continueThreadsAfterServerUpdate: false });
+        yield* Effect.addFinalizer(() =>
+          settings.updateSettings({ continueThreadsAfterServerUpdate: true }).pipe(Effect.ignore),
+        );
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
         const threadId = ThreadId.make(`queue-hold-${trigger}`);
@@ -4288,6 +4294,69 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         );
         assert.equal(resumed.runs.length, 3, "resume retries must not duplicate messages or runs");
       }),
+  );
+
+  // siso: with threads continuing after server updates, a restart is consent to drain;
+  // the startup drain leaves a thread awaiting its continuation to that continuation.
+  it.effect("drains queued messages after a restart unless the thread is being continued", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const threadIds = [
+        ThreadId.make("restart-queue-drains"),
+        ThreadId.make("restart-queue-continued"),
+      ];
+      for (const threadId of threadIds) {
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:create`),
+          threadId,
+          projectId: ProjectId.make(`${threadId}:project`),
+          title: "Restart queue",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        for (const [index, text] of ["Active", "Queued"].entries()) {
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make(`${threadId}:message:${index}`),
+            threadId,
+            messageId: MessageId.make(`${threadId}:message:${index}`),
+            text,
+            attachments: [],
+            modelSelection,
+            dispatchMode: { type: index === 0 ? "start_immediately" : "queue_after_active" },
+          });
+        }
+      }
+      yield* recovery.reconcile("startup");
+      for (const threadId of threadIds) {
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        assert.isFalse(projection.runs.some((run) => run.queueHeld === true));
+      }
+      yield* orchestrator.resumeQueuedRunsExcept([threadIds[1]!]);
+      const drained = yield* orchestrator.getThreadProjection(threadIds[0]!);
+      assert.deepEqual(
+        drained.runs.map((run) => run.status),
+        ["cancelled", "starting"],
+      );
+      const continued = yield* orchestrator.getThreadProjection(threadIds[1]!);
+      assert.deepEqual(
+        continued.runs.map((run) => run.status),
+        ["cancelled", "queued"],
+      );
+      // Its queue stays unheld, so the continuation's end (or any later drain) delivers it.
+      yield* orchestrator.resumeQueuedRuns;
+      const delivered = yield* orchestrator.getThreadProjection(threadIds[1]!);
+      assert.equal(delivered.runs[1]?.status, "starting");
+    }),
   );
 
   // siso: a person's new message behind a live run releases a held queue, so it delivers.

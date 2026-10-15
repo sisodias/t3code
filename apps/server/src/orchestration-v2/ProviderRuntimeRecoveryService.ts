@@ -51,6 +51,8 @@ export interface ProviderRuntimeRecoverySummary {
   readonly closedRequests: number;
   readonly retiredEffects: number;
   readonly requeuedEffects: number;
+  // siso: threads handed a restart continuation; their queue drains after it, not at startup.
+  readonly continuedThreadIds: ReadonlyArray<ThreadId>;
 }
 
 export interface ProviderRuntimeReconciliationSummary {
@@ -59,6 +61,8 @@ export interface ProviderRuntimeReconciliationSummary {
   readonly closedRequests: number;
   readonly retiredEffects: number;
   readonly requeuedEffects: number;
+  // siso: threads handed a restart continuation; their queue drains after it, not at startup.
+  readonly continuedThreadIds: ReadonlyArray<ThreadId>;
 }
 
 export class ProviderRuntimeRecoveryService extends Context.Service<
@@ -290,9 +294,10 @@ export const make = Effect.gen(function* () {
           : undefined;
       // Queued runs have not started provider work. Preserve their execution
       // identities and order, but require explicit consent before draining them.
-      // siso: a continued thread is consent already; its queue drains after the continuation.
+      // siso: with "continue threads after server update" on, the restart itself is consent;
+      // queued messages stay unheld and drain at startup or after the continuation.
       for (const run of projection.runs) {
-        if (continuationRun !== undefined) break;
+        if (continueAfterRestart) break;
         if (run.status !== "queued" || run.queueHeld === true) continue;
         events.push({
           id: yield* allocateEventId(),
@@ -635,6 +640,7 @@ export const make = Effect.gen(function* () {
         stoppedSessions,
         closedRequests: requests.length,
         retiredEffects,
+        continued: effects.length > 0 && events.length > 0,
       };
     },
   );
@@ -655,6 +661,7 @@ export const make = Effect.gen(function* () {
       let stoppedSessions = 0;
       let closedRequests = 0;
       let retiredEffects = 0;
+      const continuedThreadIds: Array<ThreadId> = [];
       for (const threadId of threadIds) {
         const projection = yield* projections.getRuntimeRecoveryProjection(threadId).pipe(
           Effect.mapError(
@@ -675,6 +682,7 @@ export const make = Effect.gen(function* () {
         stoppedSessions += result.stoppedSessions;
         closedRequests += result.closedRequests;
         retiredEffects += result.retiredEffects;
+        if (result.continued) continuedThreadIds.push(threadId);
       }
       const outboxReconciliation = yield* outbox.reconcileAfterProcessLoss.pipe(
         Effect.mapError(
@@ -687,6 +695,7 @@ export const make = Effect.gen(function* () {
         closedRequests,
         retiredEffects: retiredEffects + outboxReconciliation.cancelled,
         requeuedEffects: outboxReconciliation.requeued,
+        continuedThreadIds,
       } satisfies ProviderRuntimeReconciliationSummary;
     });
 

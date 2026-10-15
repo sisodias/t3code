@@ -537,6 +537,16 @@ const make = (options?: StartupOptions) =>
         ).pipe(Effect.map((targets): AutoBootstrapWelcomeTargets => targets)),
       });
       yield* Effect.logInfo("V2 orchestration recovery completed", recovery);
+      // siso: unheld queued messages drain once the effect worker runs, so a restart never strands them.
+      yield* runStartupPhase(
+        "orchestration-v2.queued-runs.resume",
+        orchestrator.resumeQueuedRunsExcept(recovery.continuedThreadIds).pipe(
+          Effect.tap((resumed) =>
+            resumed === 0 ? Effect.void : Effect.logInfo("Resumed queued V2 runs", { resumed }),
+          ),
+          Effect.catch((cause) => Effect.logWarning("Failed to resume queued V2 runs", { cause })),
+        ),
+      );
       // Runs after activation: the status check fetches every enabled project's
       // remote, and awaiting it here held command readiness for that long.
       yield* runStartupPhase(

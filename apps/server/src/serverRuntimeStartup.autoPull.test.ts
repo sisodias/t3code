@@ -65,6 +65,7 @@ it.effect("parks automatic pull until activation without delaying command readin
         closedRequests: 0,
         retiredEffects: 0,
         requeuedEffects: 0,
+        continuedThreadIds: [],
       };
       const importSummary = { importedThreadCount: 0, importedMessageCount: 0 };
       const dependencies: Layer.Layer<
@@ -114,7 +115,10 @@ it.effect("parks automatic pull until activation without delaying command readin
           prepareForShutdown: Effect.void,
           reconcile: () => Effect.succeed(recovery),
         }),
-        Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+        Layer.mock(Orchestrator.OrchestratorV2)({
+          recoverDelegatedTasks: Effect.void,
+          resumeQueuedRunsExcept: () => Effect.succeed(0),
+        }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
         Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ start: () => Effect.void }),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: Effect.never }),
