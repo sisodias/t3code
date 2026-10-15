@@ -2,6 +2,26 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 15 Oct, 10:30 (AGENT-BASE): Agent Zero's three bugs
+
+- Bug 1, a settled thread never woke when its background task finished: FIXED and proven. #48 wakes a settled run
+  whose background work a restart cut; #50 lets the orchestrator admit that wake (it was silently a no-op). Release
+  laptop-782188b4. Proof: child wake-test-restart-2 settled on a 900 s background sleep, server restarted, run 2 started
+  by itself at 03:03:17Z ("WOKE-AFTER-RESTART"). Without a restart the 30 s case also wakes.
+- Bug 2, queued messages never drained: FIXED and proven. #47 a person queueing behind a live run releases a held
+  queue; #51 with "continue threads after server update" on (default) a restart never holds the queue, and startup
+  drains unheld queues, skipping threads being continued (their queue drains after the continuation). Release
+  laptop-6c2dabce, post-install check OK. Proof: child queue-drain-proof busy on a 600 s foreground sleep, message queued
+  behind it, release restart at 03:18:20Z; continuation ran 03:18:22-28, queued run started 03:18:29 and replied
+  "QUEUED-DELIVERED". Runs held before #51 stay held (setting-off behaviour); resume them from the queue.
+- Bug 3, auto-compact: works; nothing custom built. Since #34 (14 Oct) Claude auto-compacts at ~217k against the 250k
+  window, on 2.1.296 and 2.1.300 (session transcripts, compactMetadata.preTokens; 2 of 8 today overshot to ~300k on one
+  huge turn). The 432k/555k lanes predate #34. #49 bumps the SDK to 0.3.300. claude-lord and claude-fuze were pinned to the
+  SDK's bundled 0.3.287 binary, which is why Update could not update; both now use ~/.local/bin/claude (backup
+  userdata/_archive/settings-before-claude-launcher-20261015.json). `claude update` through the launcher works (installs
+  under ~/.local/share/claude/versions, the launcher runs the newest). All SISO Code Claude children run 2.1.300.
+- Stray: ~/.npm-global/bin/claude is an old 2.1.220 npm install; not on the server's path, left alone.
+
 ## 14 Oct, 11:30 (AGENT-BASE)
 
 - Update chip proven headless on a sandbox server (SISO_CODE_APP/STATE/RESTART): click at 10:48 -> building 2 min ->
