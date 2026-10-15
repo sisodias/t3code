@@ -3252,7 +3252,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
   );
 
   it.effect.each(["failed", "completed", "waiting", "cancelled"] as const)(
-    "does not admit a restart continuation of a %s run with only lost background work",
+    // siso: a settled run's lost background work wakes it; a failed run still is not continued.
+    "admits a restart continuation of a %s run with only lost background work unless it failed",
     (status) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -3328,8 +3329,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           restartContinuationOfRunId: original.id,
         });
         const projection = yield* orchestrator.getThreadProjection(threadId);
-        assert.lengthOf(projection.runs, 1);
+        assert.lengthOf(projection.runs, status === "failed" ? 1 : 2);
         assert.equal(projection.runs[0]?.status, status);
+        if (status !== "failed")
+          assert.equal(projection.runs[1]?.restartContinuationOfRunId, original.id);
       }),
   );
 
