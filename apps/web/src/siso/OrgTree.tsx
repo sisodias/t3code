@@ -24,7 +24,11 @@ import {
 } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import { CommandId } from "@t3tools/contracts";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopeProjectRef,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 
 import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -44,6 +48,8 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
 import { toastManager } from "../components/ui/toast";
+import { hasUnseenCompletion, resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
+import { useUiStateStore } from "../uiStateStore";
 import { AgentFace, LivingIcon, WorkspaceMark } from "./halo-face/living-assets";
 import {
   faceFor,
@@ -409,6 +415,7 @@ export function SisoOrgTree() {
     setThreadsOpen(!threadsOpen);
   };
   const shells = useThreadShells();
+  const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const router = useRouter();
   // The org chart folds under its own header like Threads and Settled (Shaan, 14 Oct: "it should have its own drop-down
   // called org chart").
@@ -422,6 +429,19 @@ export function SisoOrgTree() {
   // A seat handed to SISO Code has no siso-host any more: it stays in the tree from its thread here, with T3's run state.
   // Handed over (bin/seat-to-t3): Agent Base lists it as row "t3"; it stays in the tree with T3's run state.
   const inT3 = (a: SisoAgent) => a.row === "t3" || (!hostLive(a) && !!seatThreadId(a, shells));
+  // A finished reply Shaan has not opened yet (Shaan, 15 Oct: "when the agents output something to me and I haven't
+  // clicked on it ... they should go a certain color"). T3's own seen-watermark, so opening the thread clears it.
+  const unread = (t: (typeof shells)[number] | undefined) =>
+    !!t &&
+    runStatus(t) === "idle" &&
+    hasUnseenCompletion({
+      ...t,
+      lastVisitedAt: resolveThreadLastVisitedAt(
+        t.lastVisitedAt,
+        localVisits[scopedThreadKey(scopeThreadRef(t.environmentId, t.id))],
+      ),
+    });
+  const seatUnread = (a: SisoAgent) => unread(shells.find((x) => x.id === seatThreadId(a, shells)));
   const t3Status = (a: SisoAgent): SisoStatus => {
     const t = shells.find((x) => x.id === seatThreadId(a, shells));
     return t ? runStatus(t) : a.status;
@@ -504,12 +524,12 @@ export function SisoOrgTree() {
           <button
             key={t.id}
             type="button"
-            className="siso-org__thread"
+            className={`siso-org__thread${unread(t) ? " is-unread" : ""}`}
             title={t.title}
             onClick={() => goThread(t)}
           >
             <span
-              className={`siso-org__dot is-${runStatus(t)}`}
+              className={`siso-org__dot is-${unread(t) ? "unread" : runStatus(t)}`}
               data-tree-parent={tree}
               data-tree-color={line}
             />
@@ -546,7 +566,7 @@ export function SisoOrgTree() {
       <Fragment key={a.id}>
         <button
           type="button"
-          className={`siso-org__owner${active === a.id ? " is-active" : ""}${a.navOffline ? " is-offline" : ""}`}
+          className={`siso-org__owner${active === a.id ? " is-active" : ""}${a.navOffline ? " is-offline" : ""}${seatUnread(a) ? " is-unread" : ""}`}
           title={a.cwd ?? a.name}
           onClick={() => open(a)}
         >
@@ -559,6 +579,7 @@ export function SisoOrgTree() {
             <AgentFace {...faceFor(a)} size={20} />
           </span>
           <b>{a.name}</b>
+          {seatUnread(a) && <span className="siso-org__unread" aria-label="New reply" />}
           <Machine a={a} runsOn={hosts[a.name]} />
           <SeatPageLink name={a.name} />
           <Fold a={a} />
@@ -657,7 +678,7 @@ export function SisoOrgTree() {
           {zero && (
             <button
               type="button"
-              className={`siso-org__zero${active === zero.id ? " is-active" : ""}`}
+              className={`siso-org__zero${active === zero.id ? " is-active" : ""}${seatUnread(zero) ? " is-unread" : ""}`}
               onClick={() => open(zero)}
               title={zero.cwd ?? "Agent Zero"}
             >
@@ -665,6 +686,7 @@ export function SisoOrgTree() {
                 <AgentFace {...faceFor(zero)} size={34} />
               </span>
               <b>Agent Zero</b>
+              {seatUnread(zero) && <span className="siso-org__unread" aria-label="New reply" />}
               <SeatPageLink name={zero.name} />
               {needs > 0 && (
                 <span className="siso-org__needs" title={`${needs} need you`}>
