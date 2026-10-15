@@ -35,3 +35,7 @@ export const sisoSeatThreadIds = (): ReadonlySet<string> => {
 };
 
 export const isSisoSeatThread = (threadId: string) => sisoSeatThreadIds().has(threadId);
+
+/** Command ids of the crash resume (apps/server/src/siso/crashResume.ts), which may also continue a turn the crash
+    left `failed`; the orchestrator recognises them by this prefix. */
+export const SISO_CRASH_RESUME_COMMAND_PREFIX = "command:siso-crash-resume:";

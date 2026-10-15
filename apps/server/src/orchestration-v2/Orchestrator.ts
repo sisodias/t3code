@@ -96,6 +96,7 @@ import type { OrchestrationEffectRequestV2, PendingOrchestrationEffectV2 } from 
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { DispatchModeLimit, exceededDispatchModeLimit } from "./DispatchModeLimit.ts";
+import { SISO_CRASH_RESUME_COMMAND_PREFIX } from "../siso/seatThreads.ts"; // siso: crash resume
 import {
   applyToProjection,
   emptyProjection,
@@ -4594,6 +4595,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           !source ||
           // siso: a settled run whose background work the restart cut is woken with its note.
           (source.status !== "cancelled" &&
+            // siso: a crash can leave a seat's turn failed; the crash resume continues it too.
+            !(
+              source.status === "failed" &&
+              command.commandId.startsWith(SISO_CRASH_RESUME_COMMAND_PREFIX)
+            ) &&
             !isRestartNoteSource(source, projection.providerTurns)) ||
           projection.thread.archivedAt !== null ||
           projection.thread.deletedAt !== null ||

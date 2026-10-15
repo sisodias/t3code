@@ -44,6 +44,7 @@ import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
+import { sisoResumeCrashCutSeatTurns } from "./siso/crashResume.ts"; // siso: crash resume
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -547,6 +548,8 @@ const make = (options?: StartupOptions) =>
           Effect.catch((cause) => Effect.logWarning("Failed to resume queued V2 runs", { cause })),
         ),
       );
+      // siso: a seat's turn a crash cut resumes itself (apps/server/src/siso/crashResume.ts).
+      yield* sisoResumeCrashCutSeatTurns.pipe(forkParked);
       // Runs after activation: the status check fetches every enabled project's
       // remote, and awaiting it here held command readiness for that long.
       yield* runStartupPhase(
