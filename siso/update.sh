@@ -49,6 +49,7 @@ phase=building && say running
 "$wt/siso/release.sh"
 phase=installing && say running
 # install-laptop.sh restarts com.siso.code; this script runs in its own session, so it outlives that restart.
-"$wt/siso/install-laptop.sh" "$to"
+# A person clicked Update, so it installs now even with runs active.
+"$wt/siso/install-laptop.sh" --force-now "$to"
 phase=done && say done "installed $to"
 echo "$(date) installed $to"

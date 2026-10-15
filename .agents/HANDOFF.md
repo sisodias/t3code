@@ -2,6 +2,17 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 15 Oct, 11:45 (AGENT-BASE): fewer restarts
+
+- 8 installs this morning (08:03-10:18 +07) each cancelled every running turn. Rule now: batch fixes, install at most
+  every 2 h, only when no run is active. `siso/install-laptop.sh` (so `release.sh install`) enforces it: refuses within
+  2 h of the last install, waits up to 10 min for active runs then refuses (exit 3); `--force-now` overrides, `--dry-run`
+  reports only. The Update chip passes `--force-now` (a person clicked). Headless test servers (SISO_CODE_RESTART set)
+  are not guarded.
+- A repeat restart resume within 30 min of the last one on a thread is `quiet`: the agent still gets "Continue where you
+  left off.", the row stays out of the web and mobile timelines.
+- Install coming: this batch, first idle window after 12:20 +07.
+
 ## 15 Oct, 10:30 (AGENT-BASE): Agent Zero's three bugs
 
 - Bug 1, a settled thread never woke when its background task finished: FIXED and proven. #48 wakes a settled run

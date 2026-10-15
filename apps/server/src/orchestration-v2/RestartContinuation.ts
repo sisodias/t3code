@@ -251,6 +251,13 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     );
     const noteText =
       note.work.length === 0 ? undefined : restartCancelledBackgroundWorkNote(note.work);
+    // siso: one visible restart row per thread per 30 min; a repeat still resumes, quietly.
+    const quietAfter = DateTime.subtract(yield* DateTime.now, { minutes: 30 });
+    const quiet = projection.runs.some(
+      (run) =>
+        run.restartContinuationOfRunId !== undefined &&
+        DateTime.isGreaterThan(run.requestedAt, quietAfter),
+    );
     const text =
       noteText === undefined
         ? CONTINUE_PROMPT
@@ -272,6 +279,7 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
             ? "T3 Code restarted and stopped background work"
             : "T3 Code restarted and resumed this turn",
           detail: text,
+          ...(quiet ? { quiet } : {}),
         },
         attachments: [],
         modelSelection: source.modelSelection,

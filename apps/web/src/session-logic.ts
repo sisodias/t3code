@@ -633,6 +633,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     const createdAt = projectedItemCreatedAt(row);
     const attempt = resolveAttempt(item);
     const attemptMetadata = attempt === undefined ? {} : { attempt };
+    // siso: a quiet notification stays in the inspector only.
+    if (item.type === "notification" && item.quiet === true) continue;
     if (item.type === "notification") {
       entries.push({
         id: item.id,
