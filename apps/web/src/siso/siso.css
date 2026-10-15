@@ -293,6 +293,23 @@
 .siso-org__dot.is-failed {
   background: #ef5b4c;
 }
+/* A finished reply not opened yet: green name and dot until the thread is opened. */
+.siso-org__dot.is-unread,
+.siso-org__unread {
+  background: #4ade80;
+  box-shadow: 0 0 6px rgb(74 222 128 / 0.7);
+}
+.siso-org__unread {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.siso-org__owner.is-unread b,
+.siso-org__zero.is-unread b,
+.siso-org__thread.is-unread .siso-org__thread-title {
+  color: #4ade80;
+}
 @keyframes siso-dot-pulse {
   50% {
     opacity: 0.45;
