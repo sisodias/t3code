@@ -1,3 +1,10 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off -- siso: a temp seats file for the seat case.
+import * as NodeFs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as NodeOs from "node:os";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as NodePath from "node:path";
+
 import { assert, describe, it, vi } from "@effect/vitest";
 import {
   type ChatAttachment,
@@ -331,6 +338,43 @@ describe("ThreadTitleRegenerationService", () => {
         assert.equal(projection.thread.title, "Fresh title");
         assert.isNotOk(projection.thread.titleRegeneration);
       }).pipe(Effect.provide(harness.layer));
+    }),
+  );
+
+  // siso: an owner seat keeps the name Shaan gave it.
+  it.effect("never renames an owner seat", () =>
+    Effect.gen(function* () {
+      const dir = NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "siso-seat-title-"));
+      const file = NodePath.join(dir, "t3-seats.json");
+      NodeFs.writeFileSync(file, JSON.stringify({ "Agent Zero": { thread: "thread:title:seat" } }));
+      process.env.SISO_SEATS_FILE = file;
+      const harness = makeHarness({
+        generateTitle: () => Effect.succeed({ title: "Restore Agent Zero Thread Navigation" }),
+      });
+      yield* Effect.gen(function* () {
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const threadId = yield* createThread({
+          command: "command:title:seat:create",
+          thread: "thread:title:seat",
+        });
+        yield* dispatchUserMessage({
+          command: "command:title:seat:message",
+          threadId,
+          text: "Restore the thread navigation",
+        });
+        const requestId = yield* armRegeneration({ command: "command:title:seat:1", threadId });
+
+        yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
+
+        const projection = yield* threads.getThreadProjection(threadId);
+        assert.equal(projection.thread.title, "Seed title");
+        assert.isNotOk(projection.thread.titleRegeneration);
+        assert.equal(harness.generateThreadTitle.mock.calls.length, 0);
+      }).pipe(
+        Effect.provide(harness.layer),
+        Effect.ensuring(Effect.sync(() => delete process.env.SISO_SEATS_FILE)),
+      );
     }),
   );
 

@@ -20,6 +20,7 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 import { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
+import { isSisoSeatThread } from "../siso/seatThreads.ts"; // siso: seats keep their names
 export { formatThreadTitleContext } from "@t3tools/provider-core/server/threadTitleContext";
 
 export class ThreadTitleRegenerationService extends Context.Service<
@@ -79,6 +80,10 @@ const make = Effect.gen(function* () {
       );
       if (projection.thread.titleRegeneration?.requestId !== input.requestId) {
         return { type: "stale" as const };
+      }
+      // siso: an owner seat keeps the name Shaan gave it; generated titles never rename it.
+      if (isSisoSeatThread(input.threadId)) {
+        return { type: "complete" as const };
       }
 
       const project = yield* projects.get(projection.thread.projectId);
