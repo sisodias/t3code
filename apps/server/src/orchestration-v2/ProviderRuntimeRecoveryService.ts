@@ -544,9 +544,11 @@ export const make = Effect.gen(function* () {
           payload: { ...session, status: "stopped", updatedAt: now, lastError: null },
         });
       }
+      let wakeRun: OrchestrationV2ThreadProjection["runs"][number] | undefined;
       for (const [providerThreadId, work] of cancelledBackgroundWork) {
         const noteRun = latestStartedRun(projection, providerThreadId);
         if (noteRun === undefined) continue;
+        if (wakeRun === undefined || runRanAfter(noteRun, wakeRun)) wakeRun = noteRun;
         // Its own event: a run snapshot read before this commit could regress
         // a lifecycle change (e.g. a checkpoint completing the run) made since.
         events.push({
@@ -565,13 +567,17 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = continuationRun
+      // siso: a settled turn whose background work the restart killed is woken
+      // with the note, so an agent waiting on a task comes back instead of going quiet.
+      const resumeRun =
+        continuationRun ?? (continueAfterRestart && trigger === "startup" ? wakeRun : undefined);
+      const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = resumeRun
         ? [
             {
-              id: `effect:restart-continuation:${continuationRun.id}`,
+              id: `effect:restart-continuation:${resumeRun.id}`,
               commandId,
               threadId: projection.thread.id,
-              request: { type: "provider-runtime.continue", sourceRunId: continuationRun.id },
+              request: { type: "provider-runtime.continue", sourceRunId: resumeRun.id },
             },
           ]
         : [];

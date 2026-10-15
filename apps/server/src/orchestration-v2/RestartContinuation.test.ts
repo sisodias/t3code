@@ -191,7 +191,8 @@ it("does not continue settled root runs with restart-cancelled background work",
 });
 
 it.effect.each(["completed", "waiting", "cancelled"] as const)(
-  "ignores a pending restart continuation for a %s run whose provider turn settled",
+  // siso: a settled run whose background work the restart cut is woken with the note.
+  "wakes a %s run whose provider turn settled with the background work it lost",
   (status) =>
     Effect.gen(function* () {
       const base = makeProjection();
@@ -219,7 +220,8 @@ it.effect.each(["completed", "waiting", "cancelled"] as const)(
           ),
         ),
       );
-      assert.lengthOf(commands, 0);
+      assert.lengthOf(commands, 1);
+      assert.include(commands[0]!.type === "message.dispatch" ? commands[0]!.text : "", "sleep 25");
     }),
 );
 
@@ -461,7 +463,8 @@ it.effect.each([
   ["waiting", scratchProjectId],
   ["waiting", ProjectId.make("restart-project")],
 ] as const)(
-  "cleans up background work without waking a %s run in project %s",
+  // siso: cleanup still happens, and a startup wakes the settled run with the note.
+  "cleans up background work and wakes a %s run on startup in project %s",
   ([status, projectId]) =>
     Effect.gen(function* () {
       const base = makeProjection();
@@ -532,7 +535,10 @@ it.effect.each([
         yield* recovery.reconcile(trigger);
         assert.lengthOf(writes, 0);
         assert.lengthOf(commits, 1);
-        assert.lengthOf(commits[0]!.effects, 0);
+        assert.deepEqual(
+          commits[0]!.effects.map((effect) => effect.request),
+          trigger === "startup" ? [{ type: "provider-runtime.continue", sourceRunId: runId }] : [],
+        );
         const events = commits[0]!.events;
         for (const type of ["turn-item.updated", "subagent.updated"] as const)
           assert.isTrue(
