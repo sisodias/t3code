@@ -118,8 +118,11 @@ const pinnedThreadId = (
 /** The T3 thread that is a seat: its pinned thread, else the one carrying its Claude session (T3's importer names it
  * import:<instance>:<session>). */
 const seatThreadId = (a: SisoAgent, shells: ReadonlyArray<{ id: string; archivedAt?: unknown }>) =>
-  pinnedThreadId(a, shells) ??
-  (a.session ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id : undefined);
+  a.thread
+    ? pinnedThreadId(a, shells)
+    : a.session
+      ? shells.find((t) => !t.archivedAt && t.id.endsWith(`:${a.session}`))?.id
+      : undefined;
 
 /** Seats that run off the laptop: `runsOn` in t3-seats.json (apps/server/src/siso/seatRoute.ts), e.g. "mini" for a seat on
  * the Mac mini's own SISO Code server (.agents/adr/0001-seats-on-the-mini.md). */
@@ -182,6 +185,17 @@ function useOpenAgent(hosts: Readonly<Record<string, string>>) {
             "Pair that server once in Settings > Connections > Add environment to open it here.",
         });
         await router.navigate({ to: "/settings/connections" });
+        return;
+      }
+      // A pinned seat opens its pinned thread even before the thread list has loaded, never the older thread carrying
+      // its Claude session (15 Oct: Agent Zero opened, and renamed, its parked import thread).
+      if (agent.thread) {
+        const ref = scopeThreadRef(environmentId, agent.thread as never);
+        await waitForThreadShell(ref, 5000);
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(ref),
+        });
         return;
       }
       const root = agent.cwd ? trim(agent.cwd) : "";
