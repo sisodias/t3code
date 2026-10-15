@@ -81,6 +81,19 @@ function restartContinuationBlocked(
   );
 }
 
+/** siso: whether the thread is put away, so a restart must not wake it. */
+function restartWakeBlocked(
+  thread: ProjectionRuntimeRecoveryState["thread"],
+  now: DateTime.Utc,
+): boolean {
+  return (
+    thread.archivedAt !== null ||
+    thread.deletedAt !== null ||
+    thread.settledOverride === "settled" ||
+    (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
+  );
+}
+
 /**
  * Resume only an unfinished root turn. Leftover background work is cleaned up
  * separately and reported on the next user turn; it must not wake a settled run.
@@ -173,13 +186,16 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       return;
     if (projection.messages.some((message) => message.id === messageId)) return;
     const source = projection.runs.find((run) => run.id === input.sourceRunId);
-    // Pending effects from older versions may target settled background work,
-    // including waiting runs that reconciliation subsequently cancelled.
+    if (!source) return;
+    // siso: a settled turn whose background work died with the restart is woken
+    // with the note alone (recovery offers it only when nothing else resumes the
+    // thread); only the thread being put away stops it.
+    const wakesSettled = isRestartNoteSource(source, projection.providerTurns);
     if (
-      !source ||
-      source.status !== "cancelled" ||
-      isRestartNoteSource(source, projection.providerTurns) ||
-      restartContinuationBlocked(projection, source, yield* DateTime.now)
+      wakesSettled
+        ? restartWakeBlocked(projection.thread, yield* DateTime.now)
+        : source.status !== "cancelled" ||
+          restartContinuationBlocked(projection, source, yield* DateTime.now)
     )
       return;
     // A user submission after reconciliation takes precedence over an automatic
