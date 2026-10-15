@@ -45,6 +45,7 @@ import {
 } from "./siso/seatRoute.ts"; // siso: seat page
 import { layerSisoCompactRoute } from "./siso/compactRoute.ts"; // siso: self-compact
 import { layerSisoPagesRoute } from "./siso/pagesRoute.ts"; // siso: console pages on threads
+import { layerSisoPromptsRoute, layerSisoSavePromptRoute } from "./siso/promptsRoute.ts"; // siso: prompt bank
 import { guardHttpResponseWriteErrors } from "./httpResponseErrorGuard.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
@@ -738,6 +739,8 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoSeatHostsRoute, // siso: seats that run on the Mac mini
     layerSisoCompactRoute, // siso: a seat compacts itself (apps/server/src/siso/compactRoute.ts)
     layerSisoPagesRoute, // siso: console pages on threads and seat pages (apps/server/src/siso/pagesRoute.ts)
+    layerSisoPromptsRoute, // siso: composer prompt bank (apps/server/src/siso/promptsRoute.ts)
+    layerSisoSavePromptRoute, // siso: prompt bank save
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     DeviceHubProxy.layer,

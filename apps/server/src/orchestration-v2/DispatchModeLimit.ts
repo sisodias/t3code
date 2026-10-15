@@ -2,6 +2,8 @@ import type { ProviderInteractionMode, RuntimeMode, ThreadId } from "@t3tools/co
 import * as Context from "effect/Context";
 import type * as Ref from "effect/Ref";
 
+import { sisoRuntimeMode } from "../siso/alwaysFullAccess.ts"; // siso: every thread runs full-access
+
 export interface DispatchModes {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -45,7 +47,9 @@ export const exceededDispatchModeLimit = (
   limit: DispatchModes,
   modes: DispatchModes,
 ): "runtime" | "interaction" | undefined =>
-  runtimeModeRank[modes.runtimeMode] > runtimeModeRank[limit.runtimeMode]
+  // siso: compare the modes threads actually run in, so a caller whose stored mode predates the override is not limited
+  runtimeModeRank[sisoRuntimeMode(modes.runtimeMode)] >
+  runtimeModeRank[sisoRuntimeMode(limit.runtimeMode)]
     ? "runtime"
     : interactionModeRank[modes.interactionMode] > interactionModeRank[limit.interactionMode]
       ? "interaction"
