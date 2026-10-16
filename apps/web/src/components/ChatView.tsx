@@ -255,6 +255,7 @@ import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider"
 import { usePreviewPanelInlineSize } from "../hooks/usePreviewPanelInlineSize";
 import {
   RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY,
+  RIGHT_PANEL_INLINE_LAYOUT_MAX_WIDTH,
   type ThreadPanelPresentation,
 } from "../rightPanelLayout";
 import { PopoverCreateHandle } from "./ui/popover";
@@ -2006,9 +2007,21 @@ export default function ChatView(props: ChatViewProps) {
   >({});
   const [pendingUserInputQuestionIndexByRequestId, setPendingUserInputQuestionIndexByRequestId] =
     useState<Record<string, number>>({});
-  const shouldUsePlanSidebarSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const viewportNeedsPanelSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
   const isMobileViewport = useMediaQuery("max-sm");
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
+  const [workspaceNeedsPanelSheet, setWorkspaceNeedsPanelSheet] = useState(false);
+  const shouldUsePlanSidebarSheet = viewportNeedsPanelSheet || workspaceNeedsPanelSheet;
+  // siso: each split chat applies the native panel breakpoint to its own available width.
+  useLayoutEffect(() => {
+    if (!workspaceLayoutElement) return;
+    const measure = () =>
+      setWorkspaceNeedsPanelSheet(
+        workspaceLayoutElement.clientWidth <= RIGHT_PANEL_INLINE_LAYOUT_MAX_WIDTH,
+      );
+    measure();
+    return observeResize(workspaceLayoutElement, measure);
+  }, [workspaceLayoutElement]);
   const threadPanelPopoverAnchorRef = useRef<HTMLElement | null>(null);
   const [terminalFocusRequestId, setTerminalFocusRequestId] = useState(0);
   const [pullRequestDialogState, setPullRequestDialogState] =
@@ -11571,6 +11584,9 @@ export default function ChatView(props: ChatViewProps) {
           open={rightPanelOpen}
           onClose={closePreviewPanelStable}
         >
+          {activeRightPanelKind === "preview" && routeThreadRef ? (
+            <ThreadPagesStrip threadRef={routeThreadRef} />
+          ) : null}
           <RightPanelTabs
             mode="sheet"
             open={rightPanelOpen}
