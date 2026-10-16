@@ -2,6 +2,17 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 16 Oct, evening (AGENT-BASE): #74, #75, rail tiles, cleanup (installed laptop-f33394f0)
+
+- #74 (settings fix) and #75 (upstream T3 sync) merged; one install, laptop-f33394f0.
+- siso-ci runs the full suite in mode "all", and siso-code main is red under it (231 failing on #75, the same files fail on
+  main). #75 merged on local tests plus a base comparison posted on the PR. Fix: set siso-code to mode "new-failures" in
+  siso-harness-lab/ci/repos.json so a PR is judged only on failures main does not already have.
+- Shaan's 18:50 cleanup: seat rows under SISO Code 9 -> 4 (5 idle mini service seats stopped, sessions kept); threads
+  56 -> 3 (53 archived, none deleted).
+- Agent Base rail (agent-base #213, live b751b845 v238, slot 5412): uniform inlaid rounded-square icons, no blue/orange
+  backdrops, bigger; Agent Zero is a dropdown built from the org chart; all Browser entries fold into one Browser dropdown.
+
 ## 16 Oct, 09:45 (AGENT-BASE): idle seats compact themselves (#69, installed laptop-df69bf0c 09:29)
 
 - Shaan: "if they haven't been messaged for an hour they auto compact". Claude Code 2.1.299 has idle compaction but
