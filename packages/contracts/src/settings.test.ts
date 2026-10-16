@@ -254,6 +254,11 @@ describe("ClaudeSettings auto-compaction", () => {
       expect(() => decodeClaudeSettings({ autoCompactWindow: value })).toThrow();
     },
   );
+
+  it("reads a hand-written numeric threshold as text instead of dropping the instance", () => {
+    expect(decodeClaudeSettings({ autoCompactWindow: 150000 }).autoCompactWindow).toBe("150000");
+    expect(() => decodeClaudeSettings({ autoCompactWindow: 5 })).toThrow();
+  });
 });
 
 describe("ClientSettings notifications", () => {

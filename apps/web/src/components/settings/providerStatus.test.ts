@@ -68,6 +68,19 @@ describe("getProviderSummary", () => {
   it("treats a disabled provider status as disabled even before its enabled flag updates", () => {
     expect(getProviderSummary({ ...provider, status: "disabled" }).headline).toBe("Disabled");
   });
+
+  it("shows an instance whose settings failed to load as unavailable with the reason", () => {
+    expect(
+      getProviderSummary({
+        ...provider,
+        enabled: false,
+        installed: false,
+        status: "error",
+        availability: "unavailable",
+        unavailableReason: "Invalid config: autoCompactWindow",
+      }),
+    ).toEqual({ headline: "Unavailable", detail: "Invalid config: autoCompactWindow" });
+  });
 });
 
 it("does not suggest copying a command that installs an incompatible latest version", () => {

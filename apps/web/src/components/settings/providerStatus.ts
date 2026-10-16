@@ -40,6 +40,16 @@ export function getProviderSummary(provider: ServerProvider | undefined) {
       detail: "Waiting for the server to report installation and authentication details.",
     };
   }
+  // siso: an instance whose settings failed to load (16 Oct: a numeric autoCompactWindow) said "Not found"
+  if (provider.availability === "unavailable") {
+    return {
+      headline: "Unavailable",
+      detail:
+        provider.unavailableReason ??
+        provider.message ??
+        "The server could not load this instance.",
+    };
+  }
   if (!provider.enabled || provider.status === "disabled") {
     return {
       headline: "Disabled",
