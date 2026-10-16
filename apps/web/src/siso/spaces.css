@@ -1,0 +1,58 @@
+.siso-spaces {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.siso-spaces__strip,
+.siso-spaces__crew {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.siso-spaces__strip button,
+.siso-spaces__crew button,
+.siso-spaces__phone {
+  padding: 5px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.siso-spaces__strip [aria-pressed="true"] {
+  background: var(--accent);
+}
+.siso-spaces__crew small {
+  margin-left: 6px;
+  color: var(--muted-foreground);
+}
+.siso-spaces__crew label {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.siso-spaces__crew select {
+  max-width: 190px;
+}
+.siso-spaces__panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.siso-spaces__pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.siso-spaces__panes[data-split] > .siso-spaces__pane {
+  width: 50%;
+}
+.siso-spaces__panes[data-split] > .siso-spaces__pane + div {
+  border-left: 1px solid var(--border);
+}

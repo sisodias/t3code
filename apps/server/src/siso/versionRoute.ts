@@ -11,6 +11,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { captureRuntimeVersion } from "./runtimeVersion.ts";
 
 /** SISO: the sidebar's version chip. GET says which laptop build is installed (the TAG file siso/install-laptop.sh
     writes beside dist/), how many commits main is ahead of it, and the last update's progress (update-status.json,
@@ -27,6 +28,12 @@ const STATE =
   process.env.SISO_CODE_STATE ?? NodePath.join(NodeOS.homedir(), ".local/state/siso-code");
 const LOG = NodePath.join(STATE, "update.log");
 const STATUS = NodePath.join(STATE, "update-status.json");
+const RUNTIME_VERSION = captureRuntimeVersion(
+  process.argv[1] ?? "",
+  STATE,
+  process.pid,
+  Date.now(),
+);
 
 export type SisoUpdateStatus = {
   readonly state: "running" | "done" | "failed";
@@ -65,15 +72,7 @@ const readStatus = (): SisoUpdateStatus | null => {
 const GH_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin";
 
 const installedTag = () => {
-  try {
-    const entry = process.argv[1] ?? "";
-    return (
-      NodeFS.readFileSync(NodePath.join(NodePath.dirname(entry), "..", "TAG"), "utf8").trim() ||
-      null
-    );
-  } catch {
-    return null;
-  }
+  return RUNTIME_VERSION.tag;
 };
 
 let behind: { sha: string; at: number; value: number | null } | null = null;

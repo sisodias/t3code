@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { SisoChatInputScope } from "../siso/chatInputScope";
 import { ThreadFind, ThreadFindCanvas, type ThreadFindControls } from "./chat/ThreadFindProvider";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { usageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
@@ -1653,6 +1655,9 @@ function makeModelDisabledReason(
 }
 
 export default function ChatView(props: ChatViewProps) {
+  const sisoInputActive = useContext(SisoChatInputScope);
+  const sisoInputActiveRef = useRef(sisoInputActive);
+  sisoInputActiveRef.current = sisoInputActive;
   const {
     environmentId,
     threadId,
@@ -6290,6 +6295,7 @@ export default function ChatView(props: ChatViewProps) {
         // the end on the next stream chunk. Clicking message text can leave
         // DOM focus on body, so these keys must also be heard at document.
         const handleKeyDown = (event: KeyboardEvent) => {
+          if (!sisoInputActiveRef.current) return;
           if (
             !(event.target instanceof Node) ||
             (!scrollNode.contains(event.target) &&
@@ -6537,7 +6543,7 @@ export default function ChatView(props: ChatViewProps) {
   useEffect(() => {
     if (!activeThread?.id || terminalUiState.terminalOpen) return;
     const frame = window.requestAnimationFrame(() => {
-      focusComposerStable();
+      if (sisoInputActiveRef.current) focusComposerStable();
     });
     return () => {
       window.cancelAnimationFrame(frame);
@@ -6548,6 +6554,7 @@ export default function ChatView(props: ChatViewProps) {
     if (!activeThread?.id || terminalUiState.terminalOpen || isMobileViewport) return;
     let frame: number | null = null;
     const onWindowFocus = () => {
+      if (!sisoInputActiveRef.current) return;
       if (frame !== null) window.cancelAnimationFrame(frame);
       // The element that held focus receives it again after the window's own event, and the
       // composer ignores that same frame so a restored focus does not lift a scroll-collapsed
@@ -7913,6 +7920,7 @@ export default function ChatView(props: ChatViewProps) {
       void runProjectScriptStable(script);
     };
     const dismissFind = (event: KeyboardEvent) => {
+      if (!sisoInputActiveRef.current) return;
       if (
         event.key !== "Escape" ||
         !isThreadFindActive ||
@@ -7989,6 +7997,7 @@ export default function ChatView(props: ChatViewProps) {
   // A focused desktop browser page forwards these chords as menu actions.
   useEffect(() => {
     return window.desktopBridge?.onMenuAction((action) => {
+      if (!sisoInputActiveRef.current) return;
       if (action === "rightPanel.toggle") toggleRightPanelStable();
       else if (action === "rightPanel.toggleMaximized") toggleRightPanelMaximizedStable();
     });
@@ -7998,6 +8007,7 @@ export default function ChatView(props: ChatViewProps) {
   // so a paste that follows has no editable target and would be dropped.
   useEffect(() => {
     const keyHandler = (event: KeyboardEvent) => {
+      if (!sisoInputActiveRef.current) return;
       if (
         shouldRedirectInputToComposer(event) &&
         isPasteAsTextShortcut(event, isMacPlatform(navigator.platform))
@@ -8006,6 +8016,7 @@ export default function ChatView(props: ChatViewProps) {
       }
     };
     const handler = (event: ClipboardEvent) => {
+      if (!sisoInputActiveRef.current) return;
       if (!activeThreadId || isCommandPaletteOpen()) return;
       if (getTerminalFocusOwner() !== null) return;
       if (composerRef.current?.isModelPickerOpen()) return;

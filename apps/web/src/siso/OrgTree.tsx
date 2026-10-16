@@ -133,7 +133,7 @@ const seatThreadId = (a: SisoAgent, shells: ReadonlyArray<{ id: string; archived
 
 /** Seats that run off the laptop: `runsOn` in t3-seats.json (apps/server/src/siso/seatRoute.ts), e.g. "mini" for a seat on
  * the Mac mini's own SISO Code server (.agents/adr/0001-seats-on-the-mini.md). */
-function useSeatHosts() {
+export function useSeatHosts() {
   const [hosts, setHosts] = useState<Record<string, string>>({});
   useEffect(() => {
     let live = true;
@@ -158,7 +158,7 @@ function useSeatHosts() {
 /** Opening a seat opens its own conversation here. A pinned thread opens straight away (no import, no new thread). A seat already handed to SISO Code opens its thread; a seat whose host
  * has stopped is adopted first (T3 imports its Claude session, the thread is named and pinned as the seat); a seat still
  * running under siso-host opens its project, as before, until it is handed over (siso-agent-zero bin/seat-to-t3). */
-function useOpenAgent(hosts: Readonly<Record<string, string>>) {
+export function useOpenAgent(hosts: Readonly<Record<string, string>>) {
   const environmentId = usePrimaryEnvironmentId();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
@@ -730,6 +730,9 @@ export function SisoOrgTree() {
           </div>
         </TreeLines>
       )}
+      <a className="siso-org__zero" href="/siso/work">
+        Tasks and Console
+      </a>
       <div className="siso-org__threads">
         <CollapsibleSectionHeader
           expanded={threadsOpen}
