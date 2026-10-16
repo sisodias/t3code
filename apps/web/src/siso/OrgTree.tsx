@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -415,6 +416,30 @@ export function SisoOrgTree() {
     setThreadsOpen(!threadsOpen);
   };
   const shells = useThreadShells();
+  // Each seat's thread, looked up once per shell change: a scan per seat inside a scan per shell was O(seats x shells²)
+  // on every render and kept the page at ~100% CPU while seats streamed (Agent Zero, 16 Oct 15:42).
+  const seatShells = useMemo(() => {
+    const byId = new Map<string, (typeof shells)[number]>();
+    const bySession = new Map<string, (typeof shells)[number]>();
+    const byProject = new Map<string, Array<(typeof shells)[number]>>();
+    for (const t of shells) {
+      if (t.archivedAt) continue;
+      byId.set(t.id, t);
+      const session = t.id.slice(t.id.lastIndexOf(":") + 1);
+      if (session !== t.id && !bySession.has(session)) bySession.set(session, t);
+      if (isChild(t)) continue;
+      const list = byProject.get(t.projectId);
+      if (list) list.push(t);
+      else byProject.set(t.projectId, [t]);
+    }
+    return { byId, bySession, byProject };
+  }, [shells]);
+  const seatThread = (a: SisoAgent) =>
+    a.thread
+      ? seatShells.byId.get(a.thread)
+      : a.session
+        ? seatShells.bySession.get(a.session)
+        : undefined;
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const router = useRouter();
   // The org chart folds under its own header like Threads and Settled (Shaan, 14 Oct: "it should have its own drop-down
@@ -428,7 +453,7 @@ export function SisoOrgTree() {
   const { workspaces } = snap;
   // A seat handed to SISO Code has no siso-host any more: it stays in the tree from its thread here, with T3's run state.
   // Handed over (bin/seat-to-t3): Agent Base lists it as row "t3"; it stays in the tree with T3's run state.
-  const inT3 = (a: SisoAgent) => a.row === "t3" || (!hostLive(a) && !!seatThreadId(a, shells));
+  const inT3 = (a: SisoAgent) => a.row === "t3" || (!hostLive(a) && !!seatThread(a));
   // A finished reply Shaan has not opened yet (Shaan, 15 Oct: "when the agents output something to me and I haven't
   // clicked on it ... they should go a certain color"). T3's own seen-watermark, so opening the thread clears it.
   const unread = (t: (typeof shells)[number] | undefined) =>
@@ -441,9 +466,9 @@ export function SisoOrgTree() {
         localVisits[scopedThreadKey(scopeThreadRef(t.environmentId, t.id))],
       ),
     });
-  const seatUnread = (a: SisoAgent) => unread(shells.find((x) => x.id === seatThreadId(a, shells)));
+  const seatUnread = (a: SisoAgent) => unread(seatThread(a));
   const t3Status = (a: SisoAgent): SisoStatus => {
-    const t = shells.find((x) => x.id === seatThreadId(a, shells));
+    const t = seatThread(a);
     return t ? runStatus(t) : a.status;
   };
   // A seat is a folder of its project's other threads (Shaan, 14 Oct: "inside Halo any threads and stuff that shows up
@@ -453,9 +478,10 @@ export function SisoOrgTree() {
     const root = a.cwd ? trim(a.cwd) : "";
     if (!root) return [];
     const ids = new Set(projects.filter((p) => trim(p.workspaceRoot) === root).map((p) => p.id));
-    const own = seatThreadId(a, shells);
-    return shells
-      .filter((t) => ids.has(t.projectId) && !t.archivedAt && t.id !== own && !isChild(t))
+    const own = seatThread(a)?.id;
+    return [...ids]
+      .flatMap((id) => seatShells.byProject.get(id) ?? [])
+      .filter((t) => t.id !== own)
       .toSorted((x, y) => y.updatedAt.localeCompare(x.updatedAt))
       .slice(0, 8);
   };
