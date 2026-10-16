@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { SisoWork, layerSisoWork } from "./WorkService.ts";
+import { SisoWork, SisoWorkError, layerSisoWork } from "./WorkService.ts";
 
 function fixture(response: () => Response) {
   const requests: string[] = [];
@@ -11,7 +11,7 @@ function fixture(response: () => Response) {
     return Effect.succeed(HttpClientResponse.fromWeb(request, response()));
   });
   const layer = layerSisoWork.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, client)));
-  const run = <A>(operation: (work: SisoWork["Service"]) => Effect.Effect<A, unknown>) =>
+  const run = <A>(operation: (work: SisoWork["Service"]) => Effect.Effect<A, SisoWorkError>) =>
     Effect.runPromise(
       Effect.gen(function* () {
         return yield* operation(yield* SisoWork);

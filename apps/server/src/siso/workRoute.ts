@@ -44,10 +44,13 @@ export const layerSisoWorkRoute = HttpRouter.add(
           HttpServerResponse.text("This page could not be loaded.", { status: 502 }),
         ),
       );
-    const result = params.get("view") === "console" ? work.console() : work.tasks();
+    const result =
+      params.get("view") === "console"
+        ? work.console().pipe(Effect.map((body) => JSON.stringify(body)))
+        : work.tasks().pipe(Effect.map((body) => JSON.stringify(body)));
     return yield* result.pipe(
       Effect.map((body) =>
-        HttpServerResponse.text(JSON.stringify(body), {
+        HttpServerResponse.text(body, {
           contentType: "application/json",
           headers: { "cache-control": "no-store" },
         }),

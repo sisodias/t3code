@@ -20,7 +20,7 @@ export class SisoWork extends Context.Service<
     ) => Effect.Effect<{ bytes: Uint8Array; contentType: string }, SisoWorkError>;
     readonly html: (id: string) => Effect.Effect<string, SisoWorkError>;
   }
->()("siso/Work") {}
+>()("t3/siso/WorkService/SisoWork") {}
 
 export const layerSisoWork = Layer.effect(
   SisoWork,
@@ -29,9 +29,11 @@ export const layerSisoWork = Layer.effect(
     const get = (path: string) =>
       client.get(`${BASE}${path}`).pipe(
         Effect.flatMap((response) =>
-          response.status === 200
-            ? response.text
-            : Effect.fail(new SisoWorkError({ message: "Agent Base could not serve this view." })),
+          Effect.gen(function* () {
+            if (response.status !== 200)
+              return yield* new SisoWorkError({ message: "Agent Base could not serve this view." });
+            return yield* response.text;
+          }),
         ),
         Effect.timeout(Duration.seconds(10)),
         Effect.mapError(
