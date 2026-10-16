@@ -71,15 +71,16 @@ export function SpaceShell({
   const spaces = snapshot?.workspaces.filter((space) => space.nav) ?? [];
   const activeAgent = snapshot?.agents.find((agent) => agent.thread === threadRef?.threadId);
   const currentSpace = activeAgent?.workspace ?? saved.space;
+  const threadKey = threadRef ? scopedThreadKey(threadRef) : null;
   useEffect(() => {
-    if (!threadRef || !currentSpace) return;
-    const key = scopedThreadKey(threadRef);
+    if (!threadKey || !currentSpace) return;
+    const key = threadKey;
     setSaved((previous) =>
       previous.space === currentSpace && previous.last[currentSpace] === key
         ? previous
         : { ...previous, space: currentSpace, last: { ...previous.last, [currentSpace]: key } },
     );
-  }, [threadRef?.environmentId, threadRef?.threadId, currentSpace]);
+  }, [threadKey, currentSpace]);
   const available = shells.filter((shell) => !shell.archivedAt);
   const secondary = available.find(
     (shell) =>
@@ -92,10 +93,16 @@ export function SpaceShell({
     focused === "secondary" && wide && secondary
       ? { environmentId: secondary.environmentId, threadId: secondary.id }
       : threadRef;
+  const focusedEnvironmentId = focusedThread?.environmentId;
+  const focusedThreadId = focusedThread?.threadId;
   useLayoutEffect(() => {
-    setFocusedThread(focusedThread);
+    setFocusedThread(
+      focusedEnvironmentId && focusedThreadId
+        ? { environmentId: focusedEnvironmentId, threadId: focusedThreadId }
+        : null,
+    );
     return () => setFocusedThread(null);
-  }, [setFocusedThread, focusedThread?.environmentId, focusedThread?.threadId]);
+  }, [setFocusedThread, focusedEnvironmentId, focusedThreadId]);
   const crew = snapshot?.agents.filter((agent) => agent.workspace === currentSpace) ?? [];
   const goSpace = (id: string) => {
     setSaved((previous) => ({ ...previous, space: id }));
@@ -117,8 +124,8 @@ export function SpaceShell({
     if (owner) void open(owner);
   };
   return (
-    <div className="siso-spaces">
-      <nav className="siso-spaces__strip" aria-label="Agent spaces">
+    <div data-siso-spaces="">
+      <nav data-siso-space-strip="" aria-label="Agent spaces">
         {spaces.map((space) => (
           <button
             type="button"
@@ -130,15 +137,10 @@ export function SpaceShell({
           </button>
         ))}
       </nav>
-      <div className="siso-spaces__crew">
+      <div data-siso-space-crew="">
         <span>Crew</span>
         {crew.map((agent) => (
-          <button
-            type="button"
-            key={agent.id}
-            onClick={() => void open(agent)}
-            title={`${agent.name} · ${agent.status}`}
-          >
+          <button type="button" key={agent.id} onClick={() => void open(agent)}>
             {agent.name}
             <small>{agent.status}</small>
           </button>
@@ -177,7 +179,7 @@ export function SpaceShell({
       {!wide && secondary && (
         <button
           type="button"
-          className="siso-spaces__phone"
+          data-siso-space-phone=""
           onClick={() =>
             void navigate({
               to: "/$environmentId/$threadId",
@@ -188,9 +190,9 @@ export function SpaceShell({
           Open {secondary.title || "second chat"}
         </button>
       )}
-      <div className="siso-spaces__panes" data-split={(wide && !!secondary) || undefined}>
+      <div data-siso-space-panes="" data-split={(wide && !!secondary) || undefined}>
         <div
-          className="siso-spaces__pane"
+          data-siso-space-pane=""
           onPointerDownCapture={() => setFocused("primary")}
           onFocusCapture={() => setFocused("primary")}
         >
@@ -200,7 +202,7 @@ export function SpaceShell({
         </div>
         {wide && secondary && (
           <div
-            className="siso-spaces__pane"
+            data-siso-space-pane=""
             onPointerDownCapture={() => setFocused("secondary")}
             onFocusCapture={() => setFocused("secondary")}
           >

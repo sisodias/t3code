@@ -76,12 +76,12 @@ it("follows keyboard focus across environments and restores primary when the spl
   });
   expect(renderer.root.findByType("output").children.join("")).toBe(scopedThreadKey(primary));
   await act(() =>
-    renderer.root.findAllByProps({ className: "siso-spaces__pane" })[1]!.props.onFocusCapture(),
+    renderer.root.findAllByProps({ "data-siso-space-pane": "" })[1]!.props.onFocusCapture(),
   );
   expect(renderer.root.findByType("output").children.join("")).toBe(scopedThreadKey(secondary));
   await act(() => resize?.({ matches: false }));
   expect(renderer.root.findByType("output").children.join("")).toBe(scopedThreadKey(primary));
-  expect(renderer.root.findAllByProps({ className: "siso-spaces__pane" })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ "data-siso-space-pane": "" })).toHaveLength(1);
   await act(() => renderer.update(<Harness mounted={false} />));
   expect(renderer.root.findByType("output").children.join("")).toBe("none");
 });
@@ -90,7 +90,7 @@ it("restores primary when the selected secondary thread is cleared", async () =>
     renderer = create(<Harness />);
   });
   await act(() =>
-    renderer.root.findAllByProps({ className: "siso-spaces__pane" })[1]!.props.onFocusCapture(),
+    renderer.root.findAllByProps({ "data-siso-space-pane": "" })[1]!.props.onFocusCapture(),
   );
   expect(renderer.root.findByType("output").children.join("")).toBe(scopedThreadKey(secondary));
   await act(() => renderer.root.findByType("select").props.onChange({ target: { value: "" } }));

@@ -1,12 +1,12 @@
-.siso-spaces {
+[data-siso-spaces] {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
 }
-.siso-spaces__strip,
-.siso-spaces__crew {
+[data-siso-space-strip],
+[data-siso-space-crew] {
   display: flex;
   flex: none;
   align-items: center;
@@ -16,43 +16,43 @@
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
-.siso-spaces__strip button,
-.siso-spaces__crew button,
-.siso-spaces__phone {
+[data-siso-space-strip] button,
+[data-siso-space-crew] button,
+[data-siso-space-phone] {
   padding: 5px 8px;
   border-radius: 5px;
   white-space: nowrap;
 }
-.siso-spaces__strip [aria-pressed="true"] {
+[data-siso-space-strip] [aria-pressed="true"] {
   background: var(--accent);
 }
-.siso-spaces__crew small {
+[data-siso-space-crew] small {
   margin-left: 6px;
   color: var(--muted-foreground);
 }
-.siso-spaces__crew label {
+[data-siso-space-crew] label {
   margin-left: auto;
   white-space: nowrap;
 }
-.siso-spaces__crew select {
+[data-siso-space-crew] select {
   max-width: 190px;
 }
-.siso-spaces__panes {
+[data-siso-space-panes] {
   display: flex;
   flex: 1;
   min-height: 0;
   min-width: 0;
 }
-.siso-spaces__pane {
+[data-siso-space-pane] {
   display: flex;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
-.siso-spaces__panes[data-split] > .siso-spaces__pane {
+[data-siso-space-panes][data-split] > [data-siso-space-pane] {
   width: 50%;
 }
-.siso-spaces__panes[data-split] > .siso-spaces__pane + div {
+[data-siso-space-panes][data-split] > [data-siso-space-pane] + div {
   border-left: 1px solid var(--border);
 }
