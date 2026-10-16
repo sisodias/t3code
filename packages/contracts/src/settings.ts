@@ -671,6 +671,17 @@ export type CodexSettings = typeof CodexSettings.Type;
 // Claude settings schema and its patch so an out-of-range value fails at
 // the update that introduced it.
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
+const ClaudeAutoCompactWindow = TrimmedString.check(
+  Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
+);
+// siso: a hand-edited settings.json may hold the window as a number; reading it as text keeps the login loading
+// (16 Oct: 150000 as a number dropped the whole claude-fuze instance)
+const ClaudeAutoCompactWindowNumber = Schema.Number.pipe(
+  Schema.decodeTo(
+    ClaudeAutoCompactWindow,
+    SchemaTransformation.transform({ decode: (n) => String(n), encode: (s) => Number(s) }),
+  ),
+);
 
 export const ClaudeSettings = makeProviderSettingsSchema(
   {
@@ -719,9 +730,7 @@ export const ClaudeSettings = makeProviderSettingsSchema(
         providerSettingsForm: { control: "switch" },
       }),
     ),
-    autoCompactWindow: TrimmedString.check(
-      Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN),
-    ).pipe(
+    autoCompactWindow: Schema.Union([ClaudeAutoCompactWindow, ClaudeAutoCompactWindowNumber]).pipe(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Auto-compact after",
