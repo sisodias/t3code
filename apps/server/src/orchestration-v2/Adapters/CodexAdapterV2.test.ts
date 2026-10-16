@@ -771,8 +771,15 @@ describe("CodexAdapterV2 process spawning", () => {
       yield* open({ T3CODE_CODEX_LAUNCH_ARGS: " --enable env-feature " });
 
       assert.deepEqual(spawnedArgs, [
-        ["app-server", "--strict-config", "-c", "model_reasoning_summary=detailed"],
-        ["app-server", "--enable", "env-feature"],
+        [
+          "app-server",
+          "-c",
+          "thread_unload_delay_secs=0",
+          "--strict-config",
+          "-c",
+          "model_reasoning_summary=detailed",
+        ],
+        ["app-server", "-c", "thread_unload_delay_secs=0", "--enable", "env-feature"],
       ]);
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
@@ -2957,6 +2964,89 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ),
       ),
     ),
+  );
+
+  it.effect.each(["before-error", "after-error", "retry-rejected"] as const)(
+    "resumes across native unload using the matching close receipt (%s)",
+    (ordering) =>
+      Effect.gen(function* () {
+        const nativeThreadId = `native-close-${ordering}`;
+        const request = (id: number): CodexReplay.CodexAppServerReplayEntry => ({
+          type: "expect_outbound",
+          label: "resume",
+          frame: {
+            id,
+            method: "thread/resume",
+            params: {
+              threadId: nativeThreadId,
+              excludeTurns: true,
+              config: CodexAdapterV2.CODEX_THREAD_CONFIG,
+            },
+          },
+        });
+        // Exact error observed from the isolated Codex 0.159.3 smoke.
+        const failure = (id: number): CodexReplay.CodexAppServerReplayEntry => ({
+          type: "emit_inbound",
+          label: "closing",
+          frame: {
+            id,
+            error: {
+              code: -32600,
+              message: `thread ${nativeThreadId} is closing; retry thread/resume after the thread is closed`,
+            },
+          },
+        });
+        const receipt: CodexReplay.CodexAppServerReplayEntry = {
+          type: "emit_inbound",
+          label: "closed",
+          frame: {
+            method: "thread/closed",
+            params: { threadId: nativeThreadId },
+          },
+        };
+        const transcript = makeCodexReplayTranscript({
+          scenario: `resume-close-${ordering}`,
+          entries: [
+            ...codexReplayPreamble({
+              nativeThreadId,
+              nativeTurnId: "unused",
+              prompt: "unused",
+            }).slice(0, 5),
+            request(3),
+            ...(ordering === "before-error" ? [receipt, failure(3)] : [failure(3), receipt]),
+            request(4),
+            ...(ordering === "retry-rejected"
+              ? [failure(4)]
+              : [
+                  {
+                    type: "emit_inbound" as const,
+                    label: "resumed",
+                    frame: {
+                      id: 4,
+                      result: { thread: { id: nativeThreadId, updatedAt: 1782622450 } },
+                    },
+                  },
+                ]),
+          ],
+        });
+        const harness = yield* makeCodexReplayHarness(transcript);
+        const resumeFiber = yield* harness.runtime
+          .resumeThread({ providerThread: harness.providerThread })
+          .pipe(Effect.result, Effect.forkScoped);
+        const resumed = yield* Fiber.join(resumeFiber);
+        if (ordering === "retry-rejected") {
+          assert.equal(resumed._tag, "Failure");
+        } else {
+          assert.equal(resumed._tag, "Success");
+          if (resumed._tag === "Success")
+            assert.equal(resumed.success.nativeThreadRef?.nativeId, nativeThreadId);
+        }
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
+      ),
   );
 
   it.effect("resumes a provider thread without requesting or decoding its history", () =>

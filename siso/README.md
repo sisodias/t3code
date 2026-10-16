@@ -15,10 +15,32 @@ Agent Base as the **SISO Code** module (Agent Base's `modules/siso-code`), besid
 - `siso/sync-upstream.sh` (launchd `com.siso.code-sync`, nightly 04:30): merge T3's main, build, publish the laptop build; on a conflict
   or a failed build it stops, leaves the running build alone and tells Agent Zero.
 
+## Codex MCP process lifetime
+
+SISO Code launches Codex app-server with `thread_unload_delay_secs=0` (supported
+by Codex 0.156.1 and 0.159.3). Once T3 unsubscribes an inactive native thread,
+Codex can unload it and release its MCP children without another grace period.
+Those versions otherwise default to a 60-second grace period. A resume rejected
+because the thread is closing waits up to 10 seconds for its close notification,
+then retries once.
+T3 still waits 30 minutes before unsubscribing an idle attached thread and keeps
+threads with active turns or retained background work loaded. Unloading preserves
+conversation history; the next message resumes the native thread and starts its
+MCP tools again. No MCP server or plugin is disabled.
+
+The setting is read at app-server startup. An already-running provider process
+keeps its previous value until it is released normally or the owner restarts
+SISO Code in an idle window; installing this change does not clean up live
+children by itself. To restore a native grace period for future processes, put
+`-c thread_unload_delay_secs=60` in that Codex provider's launch arguments (or
+`T3CODE_CODEX_LAUNCH_ARGS`), then let its current work finish before restarting.
+This leaves the shared Codex configuration and other applications unchanged.
+
 ## Our edits to T3's files
 
 Each is marked `SISO:` in the file. On a merge conflict, keep theirs and redo ours.
 
+- `apps/server/src/provider/codexLaunchArgs.ts`: process-start unload policy from `apps/server/src/siso/codexLifecycle.ts`.
 - `apps/web/src/components/sidebar/SidebarChrome.tsx` (`SidebarBrandMark`): "SISO" in place of the T3 wordmark.
 - `apps/web/src/branding.ts` (`APP_BASE_NAME`): "SISO Code" (window title, About).
 - `apps/web/src/components/Sidebar.tsx`: `<SisoOrgTree />` (`apps/web/src/siso/OrgTree.tsx`) first inside the sidebar's scroll:

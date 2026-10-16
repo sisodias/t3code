@@ -1,4 +1,5 @@
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
+import { CODEX_LIFECYCLE_ARGS } from "../siso/codexLifecycle.ts";
 
 const T3CODE_CODEX_LAUNCH_ARGS_ENV = "T3CODE_CODEX_LAUNCH_ARGS";
 
@@ -11,6 +12,8 @@ const codexLaunchArgv = (launchArgs?: string): ReadonlyArray<string> => tokenize
 
 export const codexAppServerArgs = (launchArgs?: string) => [
   "app-server",
+  // SISO: release inactive native threads when T3 unsubscribes them.
+  ...CODEX_LIFECYCLE_ARGS,
   ...codexLaunchArgv(launchArgs),
 ];
 
