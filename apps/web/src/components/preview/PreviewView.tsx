@@ -1,6 +1,7 @@
 "use client";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { registerOutputNavigation } from "~/siso/outputNavigation"; // siso: outputs reuse the browser's control path.
 import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
 import {
   isAtomCommandInterrupted,
@@ -276,6 +277,11 @@ export function PreviewView({
     },
     [isServerTab, open, runtimeTabId, serverInputDisabled, threadRef],
   );
+
+  useEffect(() => {
+    if (!tabId) return;
+    return registerOutputNavigation(`${threadKey}:${tabId}`, navigateToResolvedUrl);
+  }, [threadKey, tabId, navigateToResolvedUrl]);
 
   const handleSubmitUrl = useCallback(
     async (next: string) => {

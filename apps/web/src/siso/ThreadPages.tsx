@@ -5,12 +5,14 @@
 import { AuthPreviewOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { openUrlInPreview } from "../browser/openFileInPreview";
-import { applyPreviewServerSnapshot, readThreadPreviewState } from "../previewStateStore";
+import { readThreadPreviewState } from "../previewStateStore";
 import { useRightPanelStore } from "../rightPanelStore";
 import { previewEnvironment } from "../state/preview";
 import { useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { navigateOutput } from "./outputNavigation";
 
 import { useOpenLink } from "../browser/useOpenLink";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
@@ -117,7 +119,6 @@ export function ThreadPagesStrip({ threadRef }: { threadRef: ScopedThreadRef }) 
   const opening = useRef(false);
   const canOpen = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
-  const navigatePreview = useAtomCommand(previewEnvironment.navigate, { reportFailure: false });
   const key = scopedThreadKey(threadRef);
   useEffect(() => {
     setQuery("");
@@ -133,13 +134,8 @@ export function ThreadPagesStrip({ threadRef }: { threadRef: ScopedThreadRef }) 
       const tabId = outputTabs.get(key),
         state = readThreadPreviewState(threadRef);
       if (tabId && state.sessions[tabId] && !state.suppressedTabIds.has(tabId)) {
-        const result = await navigatePreview({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId, tabId, url: page.url },
-        });
-        if (result._tag !== "Success") throw Error("The output preview could not be loaded.");
-        applyPreviewServerSnapshot(threadRef, result.value);
-        useRightPanelStore.getState().openBrowser(threadRef, tabId);
+        flushSync(() => useRightPanelStore.getState().openBrowser(threadRef, tabId));
+        await navigateOutput(`${key}:${tabId}`, page.url);
       } else {
         const result = await openUrlInPreview({ threadRef, url: page.url, openPreview });
         if (result._tag !== "Success") throw Error("The output preview could not be opened.");
