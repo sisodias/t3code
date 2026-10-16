@@ -20,7 +20,26 @@ set -- ${tagArg:+"$tagArg"}
 # Only laptop-<sha> releases are builds; anything else on the repo (evidence, notes) is never picked.
 TAG=${1:-$(gh release list -R sisodias/siso-code -L 20 --json tagName -q '[.[] | select(.tagName | startswith("laptop-"))][0].tagName')}
 APP=${SISO_CODE_APP:-$HOME/.local/share/siso-code/app}
-[ "$(cat $APP/t3/TAG 2>/dev/null)" = "$TAG" ] && { echo "already on $TAG"; exit 0; }
+STATE=${SISO_CODE_STATE:-$HOME/.local/state/siso-code}
+verify_runtime() {
+  node --input-type=module - "$STATE/runtime-version.json" "$TAG" "${SISO_CODE_HEALTH_URL:-http://127.0.0.1:5490/}" <<'JS'
+import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+try {
+  const [file, expected, address] = process.argv.slice(2);
+  const identity = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const url = new URL(address);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) process.exit(1);
+  if (identity.tag !== expected || !Number.isInteger(identity.pid) || identity.pid <= 0) process.exit(1);
+  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+  const listeners = execFileSync('/usr/sbin/lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN', '-t'], {encoding:'utf8'}).trim().split(/\s+/);
+  if (!listeners.includes(String(identity.pid))) process.exit(1);
+  const response = await fetch(url, {signal:AbortSignal.timeout(2000), redirect:'error'});
+  if (response.status !== 200) process.exit(1);
+} catch { process.exit(1); }
+JS
+}
+[ "$(cat $APP/t3/TAG 2>/dev/null)" = "$TAG" ] && verify_runtime && { echo "already running $TAG"; exit 0; }
 if [ -z "${SISO_CODE_RESTART:-}" ] && [ $force = 0 ]; then
   db=$HOME/.local/state/siso-code/userdata/statev2.sqlite
   active() {
@@ -55,4 +74,12 @@ echo "$TAG" >"$tmp/t3/TAG"
 [ -d $APP/t3 ] && mv $APP/t3 "$tmp/t3-was-$(cat $APP/t3/TAG 2>/dev/null || echo old)" && trash "$tmp"/t3-was-*
 mv "$tmp/t3" $APP/t3
 eval "${SISO_CODE_RESTART:-launchctl kickstart -k gui/$(id -u)/com.siso.code}"
-echo "installed $TAG"
+for attempt in {1..60}; do
+  if verify_runtime; then
+    echo "installed and verified running $TAG"
+    exit 0
+  fi
+  sleep 2
+done
+echo "failed: $TAG was staged but the expected running build did not become ready"
+exit 1

@@ -713,3 +713,32 @@ html:not(.dark) {
   display: flex;
   gap: 6px;
 }
+
+.siso-pages__outputs {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  overflow: auto;
+}
+.siso-pages__outputs[data-list] {
+  width: 100%;
+  max-height: 240px;
+  display: block;
+}
+.siso-pages__outputs[data-list] button {
+  width: 100%;
+}
+.siso-pages__outputs [aria-pressed="true"] {
+  background: var(--accent);
+}
+.siso-pages__search {
+  min-width: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.siso-pages[data-expanded] {
+  max-height: 330px;
+  overflow: auto;
+}

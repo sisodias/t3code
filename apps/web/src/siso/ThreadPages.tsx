@@ -2,8 +2,17 @@
     Shaan, 14 Oct: "see these pages that it made for me... as opposed to me having to go on the console to find it".
     Read through /api/siso/pages (apps/server/src/siso/pagesRoute.ts); a click opens the page where "Open links in"
     says, which SISO Code defaults to the in-app browser. A dot marks pages newer than the last one opened here. */
-import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { AuthPreviewOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { openUrlInPreview } from "../browser/openFileInPreview";
+import { readThreadPreviewState } from "../previewStateStore";
+import { useRightPanelStore } from "../rightPanelStore";
+import { previewEnvironment } from "../state/preview";
+import { useEnvironmentScope } from "../state/session";
+import { useAtomCommand } from "../state/use-atom-command";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { navigateOutput } from "./outputNavigation";
 
 import { useOpenLink } from "../browser/useOpenLink";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary";
@@ -47,10 +56,22 @@ export function useThreadPages(threadRef: ScopedThreadRef | null | undefined) {
           cache: "no-store",
         });
         if (!res.ok || !live) return;
-        const next = ((await res.json()) as { pages: ConsolePage[] }).pages;
+        const body: unknown = await res.json();
+        if (!live) return;
+        if (!body || typeof body !== "object" || !("pages" in body) || !Array.isArray(body.pages))
+          return;
+        const next = body.pages.filter(
+          (page): page is ConsolePage =>
+            !!page &&
+            typeof page === "object" &&
+            ["id", "title", "kind", "ts", "url"].every((key) => typeof page[key] === "string") &&
+            /^https?:\/\//.test(page.url),
+        );
         // Same list as before: keep the old array so a 30 s pull redraws nothing.
         const before = lastPages.get(thread);
         if (before && JSON.stringify(before) === JSON.stringify(next)) return;
+        if (!lastPages.has(thread) && lastPages.size >= 100)
+          lastPages.delete(lastPages.keys().next().value!);
         lastPages.set(thread, next);
         setPages(next);
       } catch {
@@ -77,15 +98,6 @@ export function useThreadPages(threadRef: ScopedThreadRef | null | undefined) {
   return { pages, unread: newest !== "" && newest > seen, markSeen };
 }
 
-function PageChip({ page, onOpen }: { page: ConsolePage; onOpen: (page: ConsolePage) => void }) {
-  return (
-    <button type="button" className="siso-pages__chip" onClick={() => onOpen(page)}>
-      <span className="siso-pages__title">{page.title}</span>
-      <span className="siso-pages__time">{ago(page.ts)}</span>
-    </button>
-  );
-}
-
 function usePageOpener(threadRef: ScopedThreadRef | null | undefined, markSeen: () => void) {
   const openLink = useOpenLink(threadRef);
   return (page: ConsolePage) => {
@@ -94,39 +106,107 @@ function usePageOpener(threadRef: ScopedThreadRef | null | undefined, markSeen: 
   };
 }
 
-/** The strip above a thread's messages; nothing when the thread has posted no pages. */
+const outputTabs = new Map<string, string>();
+
+/** Outputs reuse one native preview tab per thread, keeping the list beside the large browser stage. */
 export function ThreadPagesStrip({ threadRef }: { threadRef: ScopedThreadRef }) {
   const { pages, unread, markSeen } = useThreadPages(threadRef);
-  const open = usePageOpener(threadRef, markSeen);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(false),
+    [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(""),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const opening = useRef(false);
+  const canOpen = useEnvironmentScope(threadRef.environmentId, AuthPreviewOperateScope);
+  const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
+  const key = scopedThreadKey(threadRef);
+  useEffect(() => {
+    setQuery("");
+    setSelected("");
+    setError("");
+  }, [key]);
+  const open = async (page: ConsolePage) => {
+    if (opening.current || !canOpen) return;
+    opening.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const tabId = outputTabs.get(key),
+        state = readThreadPreviewState(threadRef);
+      if (tabId && state.sessions[tabId] && !state.suppressedTabIds.has(tabId)) {
+        flushSync(() => useRightPanelStore.getState().openBrowser(threadRef, tabId));
+        await navigateOutput(`${key}:${tabId}`, page.url);
+      } else {
+        const result = await openUrlInPreview({ threadRef, url: page.url, openPreview });
+        if (result._tag !== "Success") throw Error("The output preview could not be opened.");
+        const opened = readThreadPreviewState(threadRef).activeTabId;
+        if (opened) {
+          if (outputTabs.size >= 100) outputTabs.delete(outputTabs.keys().next().value!);
+          outputTabs.set(key, opened);
+        }
+      }
+      setSelected(page.id);
+      markSeen();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The output preview is unavailable.");
+    } finally {
+      opening.current = false;
+      setBusy(false);
+    }
+  };
   if (pages.length === 0) return null;
-  const shown = expanded ? pages : pages.slice(0, STRIP_MAX);
+  const shown = expanded
+    ? pages.filter((page) => page.title.toLowerCase().includes(query.toLowerCase()))
+    : pages.slice(0, STRIP_MAX);
   return (
-    <div
+    <section
       className="siso-pages"
       data-expanded={expanded || undefined}
       data-testid="siso-thread-pages"
+      aria-label="Thread outputs"
     >
-      <span className="siso-pages__label">
-        {unread ? <span className="siso-pages__dot" aria-label="New page" /> : null}
-        Pages
-      </span>
-      {shown.map((page) => (
-        <PageChip key={page.id} page={page} onOpen={open} />
-      ))}
-      {pages.length > STRIP_MAX ? (
-        <button
-          type="button"
-          className="siso-pages__more"
-          onClick={() => {
-            setExpanded((value) => !value);
-            markSeen();
-          }}
-        >
-          {expanded ? "Less" : `+${pages.length - STRIP_MAX}`}
+      <button
+        type="button"
+        className="siso-pages__label"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+      >
+        {unread && <span className="siso-pages__dot" aria-label="New output" />}Outputs ·{" "}
+        {pages.length}
+      </button>
+      {expanded && (
+        <input
+          className="siso-pages__search"
+          type="search"
+          aria-label="Find an output"
+          placeholder="Find an output"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      )}
+      <div className="siso-pages__outputs" data-list={expanded || undefined}>
+        {shown.map((page) => (
+          <button
+            type="button"
+            key={page.id}
+            className={expanded ? "siso-pages__row" : "siso-pages__chip"}
+            aria-pressed={selected === page.id}
+            disabled={busy || !canOpen}
+            onClick={() => void open(page)}
+          >
+            <span className="siso-pages__title">{page.title}</span>
+            <span className="siso-pages__time">{ago(page.ts)}</span>
+          </button>
+        ))}
+      </div>
+      {!expanded && pages.length > STRIP_MAX && (
+        <button type="button" className="siso-pages__more" onClick={() => setExpanded(true)}>
+          All outputs
         </button>
-      ) : null}
-    </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {expanded && !shown.length && <p>No matching outputs.</p>}
+    </section>
   );
 }
 

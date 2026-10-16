@@ -1,6 +1,8 @@
 "use client";
 
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { SisoChatInputScope } from "~/siso/chatInputScope"; // siso: split panes route global browser actions to the focused pane.
+import { registerOutputNavigation } from "~/siso/outputNavigation"; // siso: outputs reuse the browser's control path.
 import { previewStreamDownloadUrl } from "@t3tools/client-runtime/preview/server-browser-stream";
 import {
   isAtomCommandInterrupted,
@@ -18,7 +20,7 @@ import {
   type PreviewAdjustInput,
 } from "@t3tools/contracts";
 import { normalizePreviewUrl, resolveAddressBarInput } from "@t3tools/shared/preview";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import {
   BROWSER_HISTORY_MAX_ENTRIES_PER_PROJECT,
@@ -144,6 +146,7 @@ export function PreviewView({
   visible,
   onSendAnnotation,
 }: Props) {
+  const sisoInputActive = useContext(SisoChatInputScope);
   const [focusUrlNonce, setFocusUrlNonce] = useState<number | undefined>(undefined);
   const [pickActive, setPickActive] = useState(false);
   const canSendAnnotation =
@@ -276,6 +279,11 @@ export function PreviewView({
     },
     [isServerTab, open, runtimeTabId, serverInputDisabled, threadRef],
   );
+
+  useEffect(() => {
+    if (!tabId) return;
+    return registerOutputNavigation(`${threadKey}:${tabId}`, navigateToResolvedUrl);
+  }, [threadKey, tabId, navigateToResolvedUrl]);
 
   const handleSubmitUrl = useCallback(
     async (next: string) => {
@@ -889,7 +897,7 @@ export function PreviewView({
   // Subscribe only while visible; `toggle-panel` is owned by ChatView's
   // URL-aware handler regardless of whether the panel is currently mounted.
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !sisoInputActive) return;
     return subscribePreviewAction((action) => {
       switch (action) {
         case "refresh":
@@ -911,7 +919,7 @@ export function PreviewView({
           return;
       }
     });
-  }, [handleRefresh, handleResetZoom, handleZoomIn, handleZoomOut, visible]);
+  }, [handleRefresh, handleResetZoom, handleZoomIn, handleZoomOut, visible, sisoInputActive]);
 
   return (
     <div

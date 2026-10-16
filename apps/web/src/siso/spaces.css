@@ -1,0 +1,58 @@
+[data-siso-spaces] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+[data-siso-space-strip],
+[data-siso-space-crew] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+[data-siso-space-strip] button,
+[data-siso-space-crew] button,
+[data-siso-space-phone] {
+  padding: 5px 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+[data-siso-space-strip] [aria-pressed="true"] {
+  background: var(--accent);
+}
+[data-siso-space-crew] small {
+  margin-left: 6px;
+  color: var(--muted-foreground);
+}
+[data-siso-space-crew] label {
+  margin-left: auto;
+  white-space: nowrap;
+}
+[data-siso-space-crew] select {
+  max-width: 190px;
+}
+[data-siso-space-panes] {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+[data-siso-space-pane] {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+[data-siso-space-panes][data-split] > [data-siso-space-pane] {
+  width: 50%;
+}
+[data-siso-space-panes][data-split] > [data-siso-space-pane] + div {
+  border-left: 1px solid var(--border);
+}

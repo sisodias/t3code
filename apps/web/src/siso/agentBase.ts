@@ -30,7 +30,11 @@ export type SisoAgent = {
   machine?: string | null;
   machineKey?: string | null;
   tool?: string | null;
-  serviceHost?: { state?: string; asleepAt?: number | null } | null;
+  serviceHost?: {
+    state?: string;
+    asleepAt?: number | null;
+    park?: { status: string; resetAt: number | null } | null;
+  } | null;
 };
 
 export type SisoWorkspace = {
