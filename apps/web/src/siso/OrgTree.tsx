@@ -605,6 +605,18 @@ export function SisoOrgTree() {
             <AgentFace {...faceFor(a)} size={20} />
           </span>
           <b>{a.name}</b>
+          {a.serviceHost?.park?.status === "waiting" && (
+            <span
+              aria-label="Waiting for usage reset"
+              title={
+                a.serviceHost.park.resetAt
+                  ? `Resumes after ${new Date(a.serviceHost.park.resetAt).toLocaleString()}`
+                  : "Reset time unavailable; resume manually"
+              }
+            >
+              ⌛
+            </span>
+          )}
           {seatUnread(a) && <span className="siso-org__unread" aria-label="New reply" />}
           <Machine a={a} runsOn={hosts[a.name]} />
           <SeatPageLink name={a.name} />

@@ -34,6 +34,7 @@ import { Route as SettingsAppearanceRouteImport } from './routes/settings.appear
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
+import { Route as ChatSisoWorkRouteImport } from './routes/_chat.siso.work'
 import { Route as ChatSisoServersRouteImport } from './routes/_chat.siso.servers'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
@@ -165,6 +166,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
   path: '/new',
   getParentRoute: () => ChatRoute,
 } as any)
+const ChatSisoWorkRoute = ChatSisoWorkRouteImport.update({
+  id: '/siso/work',
+  path: '/siso/work',
+  getParentRoute: () => ChatRoute,
+} as any)
 const ChatSisoServersRoute = ChatSisoServersRouteImport.update({
   id: '/siso/servers',
   path: '/siso/servers',
@@ -220,6 +226,7 @@ export interface FileRoutesByFullPath {
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/siso/servers': typeof ChatSisoServersRoute
+  '/siso/work': typeof ChatSisoWorkRoute
   '/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
@@ -251,6 +258,7 @@ export interface FileRoutesByTo {
   '/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/siso/servers': typeof ChatSisoServersRoute
+  '/siso/work': typeof ChatSisoWorkRoute
   '/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
@@ -284,6 +292,7 @@ export interface FileRoutesById {
   '/_chat/$environmentId/$threadId': typeof ChatEnvironmentIdThreadIdRoute
   '/_chat/draft/$draftId': typeof ChatDraftDraftIdRoute
   '/_chat/siso/servers': typeof ChatSisoServersRoute
+  '/_chat/siso/work': typeof ChatSisoWorkRoute
   '/_chat/siso/group/$group': typeof ChatSisoGroupGroupRoute
   '/_chat/siso/seat/$seat': typeof ChatSisoSeatSeatRoute
 }
@@ -317,6 +326,7 @@ export interface FileRouteTypes {
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/siso/servers'
+    | '/siso/work'
     | '/siso/group/$group'
     | '/siso/seat/$seat'
   fileRoutesByTo: FileRoutesByTo
@@ -348,6 +358,7 @@ export interface FileRouteTypes {
     | '/$environmentId/$threadId'
     | '/draft/$draftId'
     | '/siso/servers'
+    | '/siso/work'
     | '/siso/group/$group'
     | '/siso/seat/$seat'
   id:
@@ -380,6 +391,7 @@ export interface FileRouteTypes {
     | '/_chat/$environmentId/$threadId'
     | '/_chat/draft/$draftId'
     | '/_chat/siso/servers'
+    | '/_chat/siso/work'
     | '/_chat/siso/group/$group'
     | '/_chat/siso/seat/$seat'
   fileRoutesById: FileRoutesById
@@ -572,6 +584,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChatNewRouteImport
       parentRoute: typeof ChatRoute
     }
+    '/_chat/siso/work': {
+      id: '/_chat/siso/work'
+      path: '/siso/work'
+      fullPath: '/siso/work'
+      preLoaderRoute: typeof ChatSisoWorkRouteImport
+      parentRoute: typeof ChatRoute
+    }
     '/_chat/siso/servers': {
       id: '/_chat/siso/servers'
       path: '/siso/servers'
@@ -617,6 +636,7 @@ interface ChatRouteChildren {
   ChatEnvironmentIdThreadIdRoute: typeof ChatEnvironmentIdThreadIdRoute
   ChatDraftDraftIdRoute: typeof ChatDraftDraftIdRoute
   ChatSisoServersRoute: typeof ChatSisoServersRoute
+  ChatSisoWorkRoute: typeof ChatSisoWorkRoute
   ChatSisoGroupGroupRoute: typeof ChatSisoGroupGroupRoute
   ChatSisoSeatSeatRoute: typeof ChatSisoSeatSeatRoute
 }
@@ -628,6 +648,7 @@ const ChatRouteChildren: ChatRouteChildren = {
   ChatEnvironmentIdThreadIdRoute: ChatEnvironmentIdThreadIdRoute,
   ChatDraftDraftIdRoute: ChatDraftDraftIdRoute,
   ChatSisoServersRoute: ChatSisoServersRoute,
+  ChatSisoWorkRoute: ChatSisoWorkRoute,
   ChatSisoGroupGroupRoute: ChatSisoGroupGroupRoute,
   ChatSisoSeatSeatRoute: ChatSisoSeatSeatRoute,
 }

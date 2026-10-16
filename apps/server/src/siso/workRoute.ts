@@ -1,6 +1,5 @@
 import { AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { layerSisoWork, SisoWork } from "./WorkService.ts";
@@ -60,5 +59,5 @@ export const layerSisoWorkRoute = HttpRouter.add(
         ),
       ),
     );
-  }),
-).pipe(Layer.provide(layerSisoWork));
+  }).pipe(Effect.provide(layerSisoWork)),
+);
