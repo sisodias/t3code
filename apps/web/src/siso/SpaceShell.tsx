@@ -1,5 +1,5 @@
 // uihub: arc:timeline — existing workspace identities and native chat panes.
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
@@ -7,7 +7,7 @@ import { useThreadShells } from "../state/entities";
 import ChatView from "../components/ChatView";
 import { useAgentBase } from "./agentBase";
 import { useOpenAgent, useSeatHosts } from "./OrgTree";
-import { SisoChatInputScope } from "./chatInputScope";
+import { SisoChatInputScope, SisoSetFocusedThreadScope } from "./chatInputScope";
 import "./spaces.css";
 
 type Saved = { space: string; secondary: string; last: Record<string, string> };
@@ -87,6 +87,15 @@ export function SpaceShell({
         saved.secondary &&
       (shell.environmentId !== threadRef?.environmentId || shell.id !== threadRef.threadId),
   );
+  const setFocusedThread = useContext(SisoSetFocusedThreadScope);
+  const focusedThread =
+    focused === "secondary" && wide && secondary
+      ? { environmentId: secondary.environmentId, threadId: secondary.id }
+      : threadRef;
+  useLayoutEffect(() => {
+    setFocusedThread(focusedThread);
+    return () => setFocusedThread(null);
+  }, [setFocusedThread, focusedThread?.environmentId, focusedThread?.threadId]);
   const crew = snapshot?.agents.filter((agent) => agent.workspace === currentSpace) ?? [];
   const goSpace = (id: string) => {
     setSaved((previous) => ({ ...previous, space: id }));

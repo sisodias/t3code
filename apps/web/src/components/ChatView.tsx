@@ -5984,7 +5984,7 @@ export default function ChatView(props: ChatViewProps) {
   useEffect(
     () =>
       subscribePreviewAction((action) => {
-        if (action === "toggle-panel") togglePreviewPanelStable();
+        if (action === "toggle-panel" && sisoInputActiveRef.current) togglePreviewPanelStable();
       }),
     [togglePreviewPanelStable],
   );

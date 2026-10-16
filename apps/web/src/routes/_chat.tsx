@@ -1,7 +1,7 @@
-import { AuthPreviewOperateScope } from "@t3tools/contracts";
+import { AuthPreviewOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
 import { Outlet, createFileRoute, redirect, useParams } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
-import { useEffect, useMemo } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { ThreadRouteView } from "../components/ThreadRouteView";
@@ -31,13 +31,16 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+import { SisoFocusedThreadScope, SisoSetFocusedThreadScope } from "../siso/chatInputScope";
+
 function ChatRouteGlobalShortcuts() {
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
   const selectedThreadKeysSize = useThreadSelectionStore((state) => state.selectedThreadKeys.size);
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread, routeThreadRef } =
     useHandleNewThread();
+  const previewThreadRef = useContext(SisoFocusedThreadScope) ?? routeThreadRef;
   const canOperatePreview = useEnvironmentScope(
-    routeThreadRef?.environmentId ?? null,
+    previewThreadRef?.environmentId ?? null,
     AuthPreviewOperateScope,
   );
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -65,8 +68,8 @@ function ChatRouteGlobalShortcuts() {
   // the URL-aware arbitration lives inside ChatView's `onTogglePreview`,
   // which we invoke via the action bus to avoid duplicating the rule.
   const previewOpen = useRightPanelStore((state) =>
-    routeThreadRef
-      ? selectActiveRightPanel(state.byThreadKey, routeThreadRef) === "preview"
+    previewThreadRef
+      ? selectActiveRightPanel(state.byThreadKey, previewThreadRef) === "preview"
       : false,
   );
   useEffect(() => {
@@ -144,8 +147,8 @@ function ChatRouteGlobalShortcuts() {
       if (command === "preview.toggle") {
         event.preventDefault();
         event.stopPropagation();
-        if (!routeThreadRef || (!canOperatePreview && !previewOpen)) return;
-        if (!isPreviewAvailableFor(routeThreadRef.environmentId)) {
+        if (!previewThreadRef || (!canOperatePreview && !previewOpen)) return;
+        if (!isPreviewAvailableFor(previewThreadRef.environmentId)) {
           toastManager.add(
             stackedThreadToast({
               type: "info",
@@ -198,7 +201,7 @@ function ChatRouteGlobalShortcuts() {
     previewOpen,
     primaryEnvironmentId,
     projectGroupCount,
-    routeThreadRef,
+    previewThreadRef,
     scratchEnvironmentId,
     selectedThreadKeysSize,
     startScratchThread,
@@ -210,6 +213,7 @@ function ChatRouteGlobalShortcuts() {
 }
 
 function ChatRouteLayout() {
+  const [focusedThread, setFocusedThread] = useState<ScopedThreadRef | null>(null);
   // Both thread routes render here, not in their own leaf components, so the
   // draft-to-thread promotion keeps one ChatView mounted across the swap.
   const threadTarget = useParams({
@@ -217,13 +221,15 @@ function ChatRouteLayout() {
     select: (params) => resolveThreadRouteTarget(params),
   });
   return (
-    <>
-      <ChatRouteGlobalShortcuts />
-      {threadTarget?.kind === "server" ? (
-        <ThreadLinkPrompt threadRef={threadTarget.threadRef} />
-      ) : null}
-      {threadTarget ? <ThreadRouteView target={threadTarget} /> : <Outlet />}
-    </>
+    <SisoSetFocusedThreadScope.Provider value={setFocusedThread}>
+      <SisoFocusedThreadScope.Provider value={focusedThread}>
+        <ChatRouteGlobalShortcuts />
+        {threadTarget?.kind === "server" ? (
+          <ThreadLinkPrompt threadRef={threadTarget.threadRef} />
+        ) : null}
+        {threadTarget ? <ThreadRouteView target={threadTarget} /> : <Outlet />}
+      </SisoFocusedThreadScope.Provider>
+    </SisoSetFocusedThreadScope.Provider>
   );
 }
 
