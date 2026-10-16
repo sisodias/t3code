@@ -2,6 +2,18 @@
 
 Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
+## 16 Oct, 09:45 (AGENT-BASE): idle seats compact themselves (#69, installed laptop-df69bf0c 09:29)
+
+- Shaan: "if they haven't been messaged for an hour they auto compact". Claude Code 2.1.299 has idle compaction but
+  only in its terminal UI, not under the SDK SISO Code drives. `siso/idleCompact.ts` (every 5 min, 2 per sweep): a seat
+  idle 60+ min, nothing queued/running, last context >= 100K tokens gets a native `/compact` turn; never Agent Zero's
+  thread; once per idle spell; a seat that was read is marked visited at the compact's end, an unread one stays unread.
+- First hour on live: BROWSER 197,482 -> 8,828, OPERATOR 197,069 -> 7,686, INDUSTRIES-HUB 190,037 -> 13,366,
+  AGENT-EFFICIENCY 173,400 -> 8,949, TOKENS 160,512 -> 13,196 tokens. AGENTS-HUB's Claude session could not be resumed,
+  so it got a context handoff and Claude replied "Not enough messages to compact" (harmless, visible in its thread).
+- Claude Code: seats spawn `~/.local/bin/claude` 2.1.301 (npm latest). Three interactive terminals from 8/10/14 Oct
+  still run 2.1.294-2.1.296; not seats, left alone.
+
 ## 15 Oct, 20:45 (AGENT-BASE): unread seats, SISO Code rail icon, #67 install
 
 - Org tree: a seat (and each thread folded under it) whose latest finished run is newer than T3's seen-watermark shows a
