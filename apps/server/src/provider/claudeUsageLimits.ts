@@ -159,6 +159,15 @@ export function claudeUsageResponseToLimits(input: {
   readonly checkedAt: string;
 }): { readonly limits: ServerProviderUsageLimits; readonly names: ClaudeScopedLimitNames } {
   const { response, checkedAt } = input;
+  // siso: `rate_limits_available` with no `rate_limits` is the CLI's fetch failing (Anthropic's usage endpoint answers
+  // 429 when it is asked too often). Calling it a failed probe keeps the last good limits on screen instead of wiping
+  // the composer's 5-hour and weekly rings (Shaan, 16 Oct: "I can't see my 5 hour and weekly limit anymore").
+  if (response.rate_limits_available && !response.rate_limits) {
+    return {
+      limits: makeUnavailableUsageLimits({ checkedAt, reason: "probeFailed" }),
+      names: { overageIncluded: undefined },
+    };
+  }
   if (!response.rate_limits_available || !response.rate_limits) {
     return {
       limits: makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
@@ -195,5 +204,7 @@ export const recordClaudeUsageResponse = (
   input: Parameters<typeof claudeUsageResponseToLimits>[0],
 ): Effect.Effect<ServerProviderUsageLimits> => {
   const { limits, names } = claudeUsageResponseToLimits(input);
+  // siso: a failed read keeps the scoped names the kept limits were drawn with.
+  if (limits.unavailable?.reason === "probeFailed") return Effect.succeed(limits);
   return Ref.set(namesRef, names).pipe(Effect.as(limits));
 };

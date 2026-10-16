@@ -1,11 +1,34 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { resolveUsageLimitsAfterProbe } from "@t3tools/provider-core/server/usageLimits";
+
 import { claudeRateLimitEventToUpdate, claudeUsageResponseToLimits } from "./claudeUsageLimits.ts";
 
 const checkedAt = "2026-07-18T10:00:00.000Z";
 const noNames = { overageIncluded: undefined } as const;
 
 describe("claudeUsageResponseToLimits", () => {
+  it("reads a usage response with no limits as a failed probe, so the last good limits stay", () => {
+    expect(
+      claudeUsageResponseToLimits({
+        checkedAt,
+        response: { rate_limits_available: true, rate_limits: null as never },
+      }).limits.unavailable?.reason,
+    ).toBe("probeFailed");
+    expect(
+      resolveUsageLimitsAfterProbe({
+        published: {
+          checkedAt,
+          windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 7 }],
+        },
+        probed: claudeUsageResponseToLimits({
+          checkedAt,
+          response: { rate_limits_available: true, rate_limits: null as never },
+        }).limits,
+      })?.windows,
+    ).toEqual([{ id: "five_hour", kind: "session", label: "Session", usedPercent: 7 }]);
+  });
+
   it("maps the session, weekly, and model-scoped weekly windows", () => {
     expect(
       claudeUsageResponseToLimits({
