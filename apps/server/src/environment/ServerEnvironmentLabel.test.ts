@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -61,6 +62,26 @@ afterEach(() => {
 });
 
 describe("resolveServerEnvironmentLabel", () => {
+  it.effect("prefers SISO_ENVIRONMENT_LABEL over the host's own names", () =>
+    Effect.gen(function* () {
+      const result = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
+        cwdBaseName: "t3code",
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            withHostPlatform(layerTest, "linux", "vmi3581119"),
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({ env: { SISO_ENVIRONMENT_LABEL: " HALO VPS " } }),
+            ),
+          ),
+        ),
+      );
+
+      expect(result).toBe("HALO VPS");
+      expect(runMock).not.toHaveBeenCalled();
+    }),
+  );
+
   it.effect("uses hostname fallback regardless of launch mode", () =>
     Effect.gen(function* () {
       const result = yield* ServerEnvironmentLabel.resolveServerEnvironmentLabel({
