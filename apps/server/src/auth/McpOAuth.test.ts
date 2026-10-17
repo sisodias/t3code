@@ -1,6 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   AuthAdministrativeScopes,
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   type AuthCreatePairingCredentialInput,
   EnvironmentHttpApi,
 } from "@t3tools/contracts";
@@ -564,3 +566,36 @@ it("matches loopback redirects on everything but the port, and https redirects e
   expect(matches("https://bot.example/cb", "https://bot.example/cb?x=1")).toBe(false);
   expect(matches("https://bot.example/cb", "https://evil.example/cb")).toBe(false);
 });
+
+it.live("/mcp accepts an operator session bearer only when it holds orchestration:operate", () =>
+  withRoutes((_handler, auth) =>
+    Effect.gen(function* () {
+      const authenticate = (token: string) =>
+        auth.authenticateMcpClient(
+          HttpServerRequest.fromWeb(at("/mcp", { headers: { authorization: `Bearer ${token}` } })),
+        );
+
+      const operator = yield* auth.issueSession({
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+        label: "Agent Zero",
+      });
+      expect(yield* authenticate(operator.token)).toMatchObject({
+        sessionId: operator.sessionId,
+        label: "Agent Zero",
+        access: "approval-required",
+      });
+
+      const admin = yield* auth.issueSession();
+      expect((yield* authenticate(admin.token)).access).toBe("full-access");
+
+      const readOnly = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope] });
+      expect(yield* Effect.flip(authenticate(readOnly.token))).toMatchObject({
+        _tag: "ServerAuthInvalidCredentialError",
+      });
+
+      expect(yield* Effect.flip(authenticate("not.a-real-token"))).toMatchObject({
+        _tag: "ServerAuthInvalidCredentialError",
+      });
+    }),
+  ),
+);
