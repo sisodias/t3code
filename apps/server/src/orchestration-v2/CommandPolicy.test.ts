@@ -623,3 +623,20 @@ layer("CommandPolicyV2", (it) => {
     }),
   );
 });
+
+it("auto delivery holds for a starting run, and an explicit queue never steers", () => {
+  const starting = dispatchProjection(baseCapabilities);
+  (starting.runs as unknown as Array<{ status: string }>)[0]!.status = "starting";
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatchIntent(starting, { type: "start_immediately" }, "auto"),
+    { type: "queue_after_active" },
+  );
+  assert.deepEqual(
+    CommandPolicy.resolveMessageDispatchIntent(
+      dispatchProjection(baseCapabilities),
+      { type: "queue_after_active" },
+      undefined,
+    ),
+    { type: "queue_after_active" },
+  );
+});

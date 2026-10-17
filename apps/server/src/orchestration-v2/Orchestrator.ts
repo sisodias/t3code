@@ -5029,6 +5029,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // siso: a person queueing behind a live run is consent to drain the held queue,
         // so messages held by a restart or Stop deliver after it instead of waiting silently.
         const releasesHeldQueue = worktreeMissingRun === undefined && command.createdBy === "user";
+        const autoSteerHold =
+          command.deliveryIntent === "auto" &&
+          worktreeMissingRun === undefined &&
+          projection.runs.some((candidate) => candidate.status === "starting") &&
+          (yield* serverSettings.getSettings.pipe(Effect.orDie)).autoSteerEnabled;
         const run: OrchestrationV2Run = {
           id: runId,
           threadId: command.threadId,
@@ -5047,6 +5052,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ))
             ? { queueHeld: true }
             : {}),
+          ...(autoSteerHold ? { autoSteer: true } : {}),
           queuePosition:
             Math.max(
               0,

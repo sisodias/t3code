@@ -421,6 +421,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["enter return command ctrl multiline prompt new line composer"],
   },
   {
+    id: "auto-steer",
+    title: "Auto-steer messages",
+    to: "/settings/general",
+    searchTerms: ["steer queue instantly running turn message agent send"],
+  },
+  {
     id: "follow-up-behavior",
     title: "Follow-up behavior",
     to: "/settings/general",

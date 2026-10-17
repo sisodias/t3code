@@ -585,6 +585,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       ...(settings.sidebarAutoSettleOnMerge !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge
         ? ["Auto-settle merged threads"]
         : []),
+      ...(settings.autoSteerEnabled !== DEFAULT_UNIFIED_SETTINGS.autoSteerEnabled
+        ? ["Auto-steer messages"]
+        : []),
       ...(settings.autoResumeLimitedThreads !== DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads
         ? ["Auto-resume limited threads"]
         : []),
@@ -711,6 +714,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       settings.sidebarAutoSettleAfterDays,
       settings.sidebarAutoSettleKeepPullRequests,
       settings.sidebarAutoSettleOnMerge,
+      settings.autoSteerEnabled,
       settings.autoResumeLimitedThreads,
       settings.snoozeLimitedThreads,
       settings.sidebarProjectGroupingMode,
@@ -813,6 +817,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
+      autoSteerEnabled: DEFAULT_UNIFIED_SETTINGS.autoSteerEnabled,
       autoResumeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.autoResumeLimitedThreads,
       snoozeLimitedThreads: DEFAULT_UNIFIED_SETTINGS.snoozeLimitedThreads,
       responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
@@ -2805,6 +2810,31 @@ export function GeneralSettingsPanel() {
                 ))}
               </SelectPopup>
             </Select>
+          }
+        />
+
+        <SettingsRow
+          serverScoped
+          settingKeys={["autoSteerEnabled"]}
+          {...searchableSetting("auto-steer")}
+          description="Messages sent to a running agent, by you or another agent, steer the turn instantly. A message sent while a turn is still starting steers as soon as it can. Off: they queue."
+          resetAction={
+            settings.autoSteerEnabled !== DEFAULT_UNIFIED_SETTINGS.autoSteerEnabled ? (
+              <SettingResetButton
+                label="auto-steer"
+                onClick={() =>
+                  updateSettings({ autoSteerEnabled: DEFAULT_UNIFIED_SETTINGS.autoSteerEnabled })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["autoSteerEnabled"]}
+              checked={settings.autoSteerEnabled}
+              onCheckedChange={(checked) => updateSettings({ autoSteerEnabled: Boolean(checked) })}
+              aria-label="Auto-steer messages"
+            />
           }
         />
 

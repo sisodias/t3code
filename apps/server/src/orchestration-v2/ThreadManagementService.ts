@@ -791,6 +791,7 @@ const make = Effect.gen(function* () {
         attachments: input.attachments,
         ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
         dispatchMode,
+        ...(input.mode === "auto" ? { deliveryIntent: "auto" as const } : {}),
         createdBy: input.createdBy,
         creationSource: input.creationSource,
       });
