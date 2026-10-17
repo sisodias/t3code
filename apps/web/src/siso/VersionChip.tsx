@@ -87,7 +87,9 @@ export function SisoVersionChip() {
   if (!version?.sha) return null;
   const ahead = version.behind ?? 0;
   const start = async () => {
-    const force = busy !== null; // siso: a second click within 15 s of the warning goes ahead
+    // siso: Shaan's click is the go-ahead. A0, HALO and ESTATE are nearly always mid-turn, so a busy gate meant
+    // the update never started (17 Oct, 272 behind); the restart resumes every thread.
+    const force = true;
     setBusy(null);
     setAsked(version.tag);
     try {
