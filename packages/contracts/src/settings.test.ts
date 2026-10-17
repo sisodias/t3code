@@ -655,6 +655,13 @@ describe("ClientSettings sidebar", () => {
     expect(decodeClientSettings({}).legacySidebarEnabled).toBe(false);
   });
 
+  it("defaults the Working section on and keeps an explicit opt-out", () => {
+    expect(decodeClientSettings({}).sidebarWorkingShelfEnabled).toBe(true);
+    expect(
+      decodeClientSettings({ sidebarWorkingShelfEnabled: false }).sidebarWorkingShelfEnabled,
+    ).toBe(false);
+  });
+
   it("drops the retired sidebar v2 beta keys, resetting everyone to the default", () => {
     const decoded = decodeClientSettings({
       sidebarV2Enabled: false,

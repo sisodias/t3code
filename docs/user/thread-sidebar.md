@@ -114,14 +114,14 @@ open.
 
 ### Fold working threads (beta)
 
-Turn on **Settings → General → Working section (beta)** on web and desktop, or **Settings →
-Thread behavior → Working section** on iOS and Android, to move threads that are working or
-monitoring into a collapsed **Working** section below the active list. A thread returns to the top
+Threads that are working or monitoring move into a collapsed **Working** section below the active
+list. This is on by default. To turn it off, use **Settings → General → Working section (beta)** on
+web and desktop, or **Settings → Thread behavior → Working section** on iOS and Android. A thread returns to the top
 of the active list when it finishes, fails, or needs an approval or answer. The Working section
 lists the thread you last sent work to first. Pinned threads stay in the pinned section. Each
-device keeps its own choice.
+device keeps its own choice, and a device that already turned it off keeps it off.
 
-While this is on, the active list is ordered by when each thread last came back to you, so you
+While it is on, the active list is ordered by when each thread last came back to you, so you
 cannot drag or move threads within it. Your saved order returns when you turn it off.
 
 ## Settle finished work
