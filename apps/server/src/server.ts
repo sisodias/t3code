@@ -47,6 +47,10 @@ import {
   layerSisoSeatTaskRoute,
 } from "./siso/seatRoute.ts"; // siso: seat page
 import { layerSisoCompactRoute } from "./siso/compactRoute.ts"; // siso: self-compact
+import {
+  layerSisoMachinesPairRoute,
+  layerSisoMachinesRoute,
+} from "./siso/machinesRoute.ts"; // siso: clients pair other machines themselves
 import { layerSisoWorkRoute } from "./siso/workRoute.ts"; // siso: task board and Console
 import { layerSisoPagesRoute } from "./siso/pagesRoute.ts"; // siso: console pages on threads
 import { layerSisoPromptsRoute, layerSisoSavePromptRoute } from "./siso/promptsRoute.ts"; // siso: prompt bank
@@ -720,6 +724,8 @@ const layerMakeRoutes = Layer.mergeAll(
     layerSisoSeatTaskRoute, // siso: seat page add task
     layerSisoHubsRoute, // siso: hub board on ECOSYSTEM's seat page
     layerSisoSeatHostsRoute, // siso: seats that run on the Mac mini
+    layerSisoMachinesRoute, // siso: machines every client pairs with (apps/server/src/siso/machinesRoute.ts)
+    layerSisoMachinesPairRoute, // siso: mint a pairing code on one of them
     layerSisoCompactRoute, // siso: a seat compacts itself (apps/server/src/siso/compactRoute.ts)
     layerSisoWorkRoute, // siso: task board and Console
     layerSisoPagesRoute, // siso: console pages on threads and seat pages (apps/server/src/siso/pagesRoute.ts)

@@ -31,6 +31,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
+import { SisoAutoPairMachines } from "../siso/autoPairMachines";
 import { SisoFocusedThreadScope, SisoSetFocusedThreadScope } from "../siso/chatInputScope";
 
 function ChatRouteGlobalShortcuts() {
@@ -224,6 +225,7 @@ function ChatRouteLayout() {
     <SisoSetFocusedThreadScope.Provider value={setFocusedThread}>
       <SisoFocusedThreadScope.Provider value={focusedThread}>
         <ChatRouteGlobalShortcuts />
+        <SisoAutoPairMachines />
         {threadTarget?.kind === "server" ? (
           <ThreadLinkPrompt threadRef={threadTarget.threadRef} />
         ) : null}
