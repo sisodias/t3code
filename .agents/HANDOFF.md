@@ -1,6 +1,22 @@
 # SISO Code: where work stands
 
-Owner: AGENT-BASE seat (laptop, from 14 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
+Owner: AGENT-BASE seat (on the Mac mini from 17 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
+
+## 17 Oct, 22:30 +07 (AGENT-BASE): Shaan's UI asks live; /mcp takes session bearers; seat moves to the mini
+
+- Agent Base #216 is live at 254e8008 (`tools/ab-switch`). Voice's and Browser's side navs use `.siso-rim.is-lit`, SISO
+  Code's violet-into-cyan rim; the Browser rail icon opens the browser in one click, with no dropdown; Communications has
+  a Chats | People switch inside the one side nav, and the separate strip is gone. siso-music #2 adds the rim to the
+  floating player bar (live).
+- #83: `/mcp` accepts a `t3 auth session issue` bearer that holds `orchestration:operate`. Read-only gets 401. Access
+  is the runtime ceiling if set, else full-access with settings:write + source-control:write, else approval-required.
+  Release laptop-8ee20aa1 is on the MINI only (the laptop is still on f33394f0).
+- Trap: this CLI prints the token followed by a blank line, so `| tail -1` yields "" and every call gets 401. The mini's
+  `~/.local/bin/mini-t3` now keeps the last non-empty line (backup `~/.local/state/a0/_archive/mini-t3.20261017`).
+  Proof: `mini-t3 t3_thread_launch` started a Sonnet thread in AGENTS-HUB (mini), and it replied "Shaans-Mac-mini.local".
+- Mini project "SISO Code (mini)" = `mcp:2d4ee183-8a59-4a3d-8c21-6231ec03e70a`. The mini's checkout `main` has diverged
+  from origin (ahead 122, behind 157; someone else's, left alone); work from worktrees off `origin/main`. The mini
+  reaches the laptop with `ssh laptop` (Agent Base deploys, `release.sh install`).
 
 ## 16 Oct, evening (AGENT-BASE): #74, #75, rail tiles, cleanup (installed laptop-f33394f0)
 
