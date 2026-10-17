@@ -1263,21 +1263,43 @@ export const make = Effect.gen(function* () {
     if (token === null) return Effect.fail(new ServerAuthMissingCredentialError({}));
     return sessions.verify(token).pipe(
       mapSessionVerificationErrors,
-      Effect.flatMap((session) =>
-        session.subject === MCP_CLIENT_SUBJECT && session.method === "bearer-access-token"
-          ? Effect.succeed({
-              sessionId: session.sessionId,
-              label: session.client.label ?? "MCP client",
-              access: session.scopes.includes(AuthOrchestrationOperateScope)
-                ? (session.runtimeModeCeiling ?? "approval-required")
-                : "read-only",
-            } satisfies McpClientSession)
-          : Effect.fail(
-              new ServerAuthInvalidCredentialError({
-                diagnostic: "Only MCP client sessions are accepted here.",
-              }),
-            ),
-      ),
+      Effect.flatMap((session) => {
+        if (session.method !== "bearer-access-token") {
+          return Effect.fail(
+            new ServerAuthInvalidCredentialError({
+              diagnostic: "Only bearer access tokens are accepted here.",
+            }),
+          );
+        }
+        const operates = session.scopes.includes(AuthOrchestrationOperateScope);
+        if (session.subject === MCP_CLIENT_SUBJECT) {
+          return Effect.succeed({
+            sessionId: session.sessionId,
+            label: session.client.label ?? "MCP client",
+            access: operates ? (session.runtimeModeCeiling ?? "approval-required") : "read-only",
+          } satisfies McpClientSession);
+        }
+        // An operator-issued bearer (`t3 auth session issue`) drives threads the way an OAuth
+        // client does, so it must hold the scope that gates thread commands. It carries no
+        // runtime-mode ceiling, so the scopes it holds decide how far agents it launches may go.
+        if (!operates) {
+          return Effect.fail(
+            new ServerAuthInvalidCredentialError({
+              diagnostic: "MCP requires the orchestration:operate scope.",
+            }),
+          );
+        }
+        return Effect.succeed({
+          sessionId: session.sessionId,
+          label: session.client.label ?? "Session bearer",
+          access:
+            session.runtimeModeCeiling ??
+            (session.scopes.includes(AuthSettingsWriteScope) &&
+            session.scopes.includes(AuthSourceControlWriteScope)
+              ? "full-access"
+              : "approval-required"),
+        } satisfies McpClientSession);
+      }),
       Effect.withSpan("EnvironmentAuth.authenticateMcpClient"),
     );
   };
