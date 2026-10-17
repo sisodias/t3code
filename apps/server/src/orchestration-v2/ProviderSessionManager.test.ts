@@ -4,6 +4,7 @@ import { assert, it } from "@effect/vitest";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import {
   EnvironmentId,
+  NodeId,
   type ModelSelection,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
@@ -2940,6 +2941,77 @@ it.effect("ProviderSessionManagerV2 clears the background roster of an idle-rele
 
     yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 interrupts the native subagents of an idle-released session",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const { threadId, providerSessionId } = yield* openSessionWithBackgroundCommand(
+          "provider-session-manager-idle-native-subagent",
+        );
+        const now = yield* DateTime.now;
+        const subagent = (id: string, origin: "provider_native" | "app_owned") => ({
+          id: NodeId.make(id),
+          threadId,
+          runId: null,
+          nodeId: NodeId.make(id),
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          title: null,
+          parentNodeId: NodeId.make("node:root"),
+          origin,
+          createdBy: "agent" as const,
+          driver: CODEX_DRIVER,
+          providerInstanceId: modelSelection.instanceId,
+          providerThreadId: null,
+          childThreadId: null,
+          nativeTaskRef: null,
+          prompt: "Review the change",
+          model: null,
+          result: null,
+          status: "running" as const,
+          startedAt: now,
+          completedAt: null,
+          updatedAt: now,
+        });
+        yield* eventSink.write({
+          events: yield* Effect.forEach(
+            [subagent("subagent:native", "provider_native"), subagent("subagent:app", "app_owned")],
+            (payload) =>
+              Effect.gen(function* () {
+                return {
+                  id: yield* idAllocator.allocate.event({ threadId }),
+                  type: "subagent.updated" as const,
+                  threadId,
+                  occurredAt: now,
+                  payload,
+                };
+              }),
+          ),
+        });
+
+        yield* TestClock.adjust("1 second");
+        yield* Effect.yieldNow;
+
+        assert.isTrue(Option.isNone(yield* manager.get(providerSessionId)));
+        const { subagents } = yield* projectionStore.getThreadProjection(threadId);
+        const byId = new Map(subagents.map((entry) => [entry.id, entry]));
+        assert.equal(byId.get(NodeId.make("subagent:native"))?.status, "interrupted");
+        assert.isNotNull(byId.get(NodeId.make("subagent:native"))?.completedAt);
+        assert.equal(byId.get(NodeId.make("subagent:app"))?.status, "running");
+      });
+
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 keeps the roster of a runtime whose tasks can outlive it", () =>

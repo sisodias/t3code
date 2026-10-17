@@ -4,6 +4,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   isOrchestrationV2WorkActive,
   ModelSelection,
+  type NodeId,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
@@ -48,6 +49,10 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EventSink from "./EventSink.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import {
+  endOrphanedNativeSubagent,
+  endRunlessRootTurns,
+} from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -832,11 +837,138 @@ export const layerWithOptions = (
           { discard: true },
         );
 
+      // A native subagent runs inside the provider process, so once the session
+      // is released nothing will report its end and its card would run forever.
+      // Read, like the roster, as soon as the session leaves the live map: a
+      // replacement session reports subagents of its own after that.
+      const readReleasedNativeSubagents = (input: {
+        readonly entry: LiveSessionEntry;
+        readonly reason: ProviderSessionReleaseReason;
+        readonly detachedThreadId?: ThreadId;
+      }) =>
+        Effect.gen(function* () {
+          if (
+            input.reason === "server_shutdown" ||
+            input.entry.runtime.backgroundTasksEndWithProcess !== true
+          ) {
+            return [];
+          }
+          const live = yield* Ref.get(sessions);
+          const threadIds = new Set(input.entry.attachedThreadIds);
+          if (input.detachedThreadId !== undefined) threadIds.add(input.detachedThreadId);
+          const released: Array<{
+            readonly threadId: ThreadId;
+            readonly subagentIds: ReadonlyArray<NodeId>;
+          }> = [];
+          for (const threadId of threadIds) {
+            // Another session on the thread still runs the subagents it started.
+            const heldElsewhere = Array.from(live.values()).some(
+              (other) =>
+                other.runtime.providerSessionId !== input.entry.runtime.providerSessionId &&
+                other.attachedThreadIds.has(threadId),
+            );
+            if (heldElsewhere) continue;
+            const projection = yield* projectionStore.getThreadRecords(threadId, ["subagents"]);
+            const subagentIds = projection.subagents
+              .filter(
+                (subagent) =>
+                  subagent.origin === "provider_native" &&
+                  isOrchestrationV2WorkActive(subagent.status),
+              )
+              .map((subagent) => subagent.id);
+            if (subagentIds.length > 0) released.push({ threadId, subagentIds });
+          }
+          return released;
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("orchestration-v2.provider-session-release-subagents-read-failed", {
+              providerSessionId: input.entry.runtime.providerSessionId,
+              cause,
+            }).pipe(Effect.as([])),
+          ),
+        );
+      type ReleasedNativeSubagents = Effect.Success<
+        ReturnType<typeof readReleasedNativeSubagents>
+      >[number];
+
+      const writeReleasedNativeSubagentEvents = (input: {
+        readonly entry: LiveSessionEntry;
+        readonly reason: ProviderSessionReleaseReason;
+        readonly releasedAt: DateTime.Utc;
+        readonly released: ReadonlyArray<ReleasedNativeSubagents>;
+      }) =>
+        Effect.forEach(
+          input.released,
+          ({ threadId, subagentIds }) =>
+            Effect.gen(function* () {
+              const providerSessionId = input.entry.runtime.providerSessionId;
+              const projection = yield* projectionStore.getThreadRecords(
+                threadId,
+                ["nodes", "subagents", "turnItems"],
+                {
+                  turnItemTypes: ["subagent"],
+                  turnItemStatuses: ["pending", "running", "waiting"],
+                },
+              );
+              const now = yield* DateTime.now;
+              const status = input.reason === "runtime_error" ? "failed" : "interrupted";
+              const allocateEventId = () =>
+                idAllocator.allocate.event({ threadId, providerSessionId });
+              const events: Array<OrchestrationV2DomainEvent> = [];
+              for (const subagentId of subagentIds) {
+                const subagent = projection.subagents.find((entry) => entry.id === subagentId);
+                if (
+                  subagent === undefined ||
+                  (subagent.startedAt !== null &&
+                    DateTime.isGreaterThan(subagent.startedAt, input.releasedAt))
+                ) {
+                  continue;
+                }
+                events.push(
+                  ...(yield* endOrphanedNativeSubagent({
+                    projection,
+                    subagentId,
+                    status,
+                    now,
+                    emitted: events,
+                    allocateEventId,
+                  })),
+                );
+                if (subagent.childThreadId === null) continue;
+                const child = yield* projectionStore
+                  .getThreadRecords(subagent.childThreadId, ["nodes", "turnItems"], {
+                    turnItemRunIds: [null],
+                    turnItemStatuses: ["pending", "running", "waiting"],
+                  })
+                  .pipe(
+                    Effect.catchTags({
+                      ProjectionStoreThreadNotFoundError: () => Effect.succeed(null),
+                    }),
+                  );
+                if (child === null) continue;
+                events.push(
+                  ...(yield* endRunlessRootTurns({
+                    threadId: subagent.childThreadId,
+                    providerInstanceId: subagent.providerInstanceId,
+                    projection: child,
+                    status,
+                    now,
+                    emitted: events,
+                    allocateEventId,
+                  })),
+                );
+              }
+              if (events.length > 0) yield* eventSink.write({ events });
+            }),
+          { discard: true },
+        );
+
       const writeReleaseRecords = (input: {
         readonly entry: LiveSessionEntry;
         readonly reason: ProviderSessionReleaseReason;
         readonly detail?: string;
         readonly releasedBackgroundTasks: ReadonlyArray<ReleasedBackgroundTasks>;
+        readonly releasedNativeSubagents: ReadonlyArray<ReleasedNativeSubagents>;
         readonly releasedAt: DateTime.Utc;
         readonly replaced: boolean;
       }) =>
@@ -851,6 +983,14 @@ export const layerWithOptions = (
               ),
             ),
             Effect.exit(writeReleasedBackgroundWorkEvents(input.releasedBackgroundTasks)),
+            Effect.exit(
+              writeReleasedNativeSubagentEvents({
+                entry: input.entry,
+                reason: input.reason,
+                releasedAt: input.releasedAt,
+                released: input.releasedNativeSubagents,
+              }),
+            ),
           ],
           { concurrency: 1 },
         ).pipe(Effect.flatMap(Exit.asVoidAll));
@@ -1006,6 +1146,13 @@ export const layerWithOptions = (
                       ? {}
                       : { detachedThreadId: input.detachedThreadId }),
                   });
+                  const releasedNativeSubagents = yield* readReleasedNativeSubagents({
+                    entry,
+                    reason: input.reason,
+                    ...(input.detachedThreadId === undefined
+                      ? {}
+                      : { detachedThreadId: input.detachedThreadId }),
+                  });
                   if (input.cancelIdleFiber !== false) {
                     yield* cancelIdleFiber(entry.idleFiber);
                   }
@@ -1028,6 +1175,7 @@ export const layerWithOptions = (
                     reason: input.reason,
                     ...(input.detail === undefined ? {} : { detail: input.detail }),
                     releasedBackgroundTasks,
+                    releasedNativeSubagents,
                     releasedAt,
                   };
                   const recorded = yield* Effect.exit(
