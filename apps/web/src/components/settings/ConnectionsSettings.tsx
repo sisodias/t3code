@@ -140,6 +140,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Textarea } from "../ui/textarea";
 import { getPairingTokenFromUrl, setPairingTokenOnUrl } from "../../pairingUrl";
 import { readHostedPairingRequest } from "../../hostedPairing";
+import { isElectron } from "../../env";
+import { insecureHostHint } from "../../siso/insecureHost";
 import {
   createServerPairingCredential,
   revokeOtherServerClientSessions,
@@ -2576,7 +2578,9 @@ export function ConnectionsSettings() {
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
         const error = squashAtomCommandFailure(result);
-        const message = error instanceof Error ? error.message : "Failed to add backend.";
+        const message =
+          insecureHostHint(remotePairingInput.host, { desktop: isElectron }) ??
+          (error instanceof Error ? error.message : "Failed to add backend.");
         setSavedBackendError(message);
         toastManager.add(
           stackedThreadToast({
