@@ -7,8 +7,8 @@ import type {
 } from "@t3tools/contracts";
 
 /**
- * Item/byte budgets only apply to histories without turn starts; tool activity
- * must not split an ordinary conversation turn.
+ * Histories without turn starts cut anywhere on item/byte budgets. Others cut
+ * only at a turn start, so tool activity never splits an ordinary turn.
  */
 export const THREAD_HISTORY_PAGE_POLICY = {
   maxUserTurns: 10,
@@ -22,6 +22,13 @@ export function isConversationHistoryItem(item: Pick<OrchestrationV2TurnItem, "t
   return !["command_execution", "reasoning", "file_change", "dynamic_tool"].includes(item.type);
 }
 export const THREAD_HISTORY_MAX_RAW_TURNS = 150;
+
+/**
+ * Agent wakes add runs to a user turn without a new user message, so one turn
+ * can hold thousands of items. Past this many items, or the byte budget, the
+ * window stops at the next turn start (a run's first input) instead of growing.
+ */
+export const THREAD_HISTORY_TURN_WINDOW_MAX_ITEMS = 300;
 
 export const THREAD_HISTORY_SNAPSHOT_ROW_LIMIT = THREAD_HISTORY_PAGE_POLICY.maxItems + 2;
 
@@ -217,12 +224,16 @@ function selectOlderTimelinePage<Row extends HistoryRow>(input: {
     : undefined;
   for (let index = end - 1; index >= 0; index -= 1) {
     const row = input.items[index]!;
-    const rowBytes = turnLimit === undefined ? rowCost(row) : 0;
+    const rowBytes = rowCost(row);
     if (
       selected.length > 0 &&
       (turnLimit === undefined
         ? selected.length >= policy.maxItems || encodedBytes + rowBytes > policy.maxEncodedBytes
-        : userTurns >= turnLimit || rawTurns >= THREAD_HISTORY_MAX_RAW_TURNS)
+        : userTurns >= turnLimit ||
+          rawTurns >= THREAD_HISTORY_MAX_RAW_TURNS ||
+          (turnStarts[index + 1] === true &&
+            (selected.length >= THREAD_HISTORY_TURN_WINDOW_MAX_ITEMS ||
+              encodedBytes >= policy.maxEncodedBytes)))
     ) {
       break;
     }

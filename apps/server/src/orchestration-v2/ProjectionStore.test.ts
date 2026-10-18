@@ -1003,13 +1003,14 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         projection: initial.projection,
         snapshotSequence: 0,
       });
-      assert.lengthOf(bounded.projection.visibleTurnItems, 10 * 102);
-      assert.strictEqual(bounded.projection.visibleTurnItems[0]?.sourceItemId, allIds[35 * 102]);
+      // Past 300 items the window stops at the next whole turn: three 102-item turns.
+      assert.lengthOf(bounded.projection.visibleTurnItems, 3 * 102);
+      assert.strictEqual(bounded.projection.visibleTurnItems[0]?.sourceItemId, allIds[42 * 102]);
       const loaded = bounded.projection.visibleTurnItems.map((row) => String(row.sourceItemId));
       let cursor = bounded.historyCursor;
-      for (const turns of [20, 15]) {
-        assert.isNotNull(cursor);
-        const anchor = decodeThreadHistoryCursor(cursor!);
+      for (let pages = 0; cursor !== null; pages += 1) {
+        assert.isBelow(pages, 14);
+        const anchor = decodeThreadHistoryCursor(cursor);
         const snapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: 77,
           userTurnLimit: 20,
@@ -1018,10 +1019,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         });
         const page = selectHistoryPageFromCursor({
           items: snapshot.projection.visibleTurnItems,
-          cursor: cursor!,
+          cursor,
           snapshotSequence: 0,
         });
-        assert.lengthOf(page.items, turns * 102);
+        assert.lengthOf(page.items, 3 * 102);
         loaded.unshift(...page.items.map((row) => String(row.sourceItemId)));
         cursor = page.nextCursor;
       }
@@ -1168,9 +1169,10 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       const initial = yield* projectionStore
         .getThreadSnapshotWindow(threadId, { rowLimit: 77, userTurnLimit: 10 })
         .pipe(Effect.withTracer(tracer));
+      // 150 four-item runs fill twice the 300-item window, so SQL starts at run 262.
       assert.deepEqual(
         initial.projection.turnItems.map((item) => String(item.id)),
-        allIds.slice(allIds.indexOf(startIds[260]!)),
+        allIds.slice(261 * 4),
       );
       const windowStatement = statements.find((statement) => statement.includes("run_starts"));
       assert.isDefined(windowStatement);
@@ -1190,11 +1192,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         projection: initial.projection,
         snapshotSequence: 0,
       });
-      assert.strictEqual(bounded.projection.visibleTurnItems[0]?.sourceItemId, startIds[262]);
+      assert.strictEqual(bounded.projection.visibleTurnItems[0]?.sourceItemId, startIds[336]);
       const loaded = bounded.projection.visibleTurnItems.map((row) => String(row.sourceItemId));
       let cursor = bounded.historyCursor;
       for (let pages = 0; cursor !== null; pages += 1) {
-        assert.isBelow(pages, 5);
+        assert.isBelow(pages, 8);
         const anchor = decodeThreadHistoryCursor(cursor);
         const snapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, {
           rowLimit: 77,

@@ -1,3 +1,4 @@
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { applyThreadPullRequestLinkUpdate } from "@t3tools/shared/threadPullRequests";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Stream from "effect/Stream";
@@ -87,6 +88,7 @@ import {
   isConversationHistoryItem,
   threadHistoryTurnStarts,
   THREAD_HISTORY_MAX_RAW_TURNS,
+  THREAD_HISTORY_TURN_WINDOW_MAX_ITEMS,
   selectHistoryPageFromCursor,
   selectRecentTimelineWindow,
   THREAD_HISTORY_PAGE_POLICY,
@@ -2722,6 +2724,42 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           return yield* new ProjectionStoreThreadNotFoundError({ threadId });
         }
 
+        // The newest runs' item counts come from the (run_id, ordinal) index, so
+        // a turn holding thousands of wake runs is cut without reading payloads.
+        // The window gets twice the items it keeps, plus one older run, so the
+        // turn-start cut and its history cursor still see the earlier history.
+        const recentRunsStartOrdinal =
+          window === undefined ||
+          window.userTurnLimit === undefined ||
+          window.anchorItemId !== undefined ||
+          window.requiredRunId !== undefined ||
+          (fields !== undefined && !fields.includes("turnItems"))
+            ? 0
+            : yield* sql<{ readonly start_ordinal: number | null; readonly item_count: number }>`
+                SELECT
+                  (SELECT MIN(item.ordinal) FROM orchestration_v2_projection_turn_items AS item
+                    WHERE item.run_id = run.run_id) AS start_ordinal,
+                  (SELECT COUNT(*) FROM orchestration_v2_projection_turn_items AS item
+                    WHERE item.run_id = run.run_id) AS item_count
+                FROM orchestration_v2_projection_runs AS run
+                WHERE run.thread_id = ${threadId}
+                ORDER BY run.ordinal DESC
+                LIMIT ${THREAD_HISTORY_MAX_RAW_TURNS + 2}
+              `.pipe(
+                Effect.map((rows) => {
+                  let items = 0;
+                  let budgetReached = false;
+                  for (const row of rows
+                    .filter((candidate) => candidate.start_ordinal !== null)
+                    .toSorted((left, right) => right.start_ordinal! - left.start_ordinal!)) {
+                    if (budgetReached) return row.start_ordinal!;
+                    items += row.item_count;
+                    budgetReached = items >= THREAD_HISTORY_TURN_WINDOW_MAX_ITEMS * 2;
+                  }
+                  return 0;
+                }),
+              );
+
         const boundedTurnItemRows =
           fields !== undefined && !fields.includes("turnItems")
             ? []
@@ -2858,12 +2896,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                   ORDER BY ordinal DESC
                   LIMIT ${(window.userTurnLimit ?? 0) + 2}
                 ), boundary AS (
-                  SELECT CASE
+                  SELECT MAX(CASE
                     WHEN COUNT(*) >= ${(window.userTurnLimit ?? 0) + 2} THEN MIN(ordinal)
                     WHEN (SELECT COUNT(*) FROM turn_anchors) >= ${THREAD_HISTORY_MAX_RAW_TURNS + 2}
                       THEN (SELECT MIN(ordinal) FROM turn_anchors)
                     ELSE 0
-                  END AS ordinal
+                  END, ${recentRunsStartOrdinal}) AS ordinal
                   FROM user_anchors
                 ), selected AS (
                   -- Choose and sort rows by ID, then fetch payloads in that
@@ -4860,6 +4898,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           }),
         )
         .pipe(
+          NodeSqliteClient.readOnly,
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
               ? cause
@@ -5206,6 +5245,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           }),
         )
         .pipe(
+          NodeSqliteClient.readOnly,
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
               ? cause
@@ -5938,7 +5978,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
     const getShellSnapshot: ProjectionStoreV2Shape["getShellSnapshot"] = (options) =>
       sql
         .withTransaction(readShellSnapshotRows(options))
-        .pipe(Effect.mapError(shellSnapshotReadError), Effect.flatMap(decodeShellSnapshot));
+        .pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError(shellSnapshotReadError),
+          Effect.flatMap(decodeShellSnapshot),
+        );
 
     const getThreadShell: ProjectionStoreV2Shape["getThreadShell"] = (threadId) =>
       sql

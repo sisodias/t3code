@@ -223,10 +223,10 @@ describe("threadHistoryPaging", () => {
       outcome: "completed",
       summary,
     });
+    // One item per run keeps the 300-item window budget out of reach.
     const items = Array.from({ length: 161 }, (_, run) => [
-      inRun(run * 4, run),
       inRun(
-        run * 4 + 1,
+        run,
         run,
         run === 0
           ? {
@@ -240,12 +240,10 @@ describe("threadHistoryPaging", () => {
             }
           : notification(`Wake ${run}`),
       ),
-      inRun(run * 4 + 2, run, notification(`Steer ${run}`)),
-      inRun(run * 4 + 3, run),
     ]).flat();
     const first = selectRecentTimelineWindow({ items, snapshotSequence: 1 });
-    expect(first.items).toHaveLength(150 * 4 - 1);
-    expect(first.items[0]?.sourceItemId).toBe(`item-${11 * 4 + 1}`);
+    expect(first.items).toHaveLength(150);
+    expect(first.items[0]?.sourceItemId).toBe(`item-11`);
     const older = selectHistoryPageFromCursor({
       items,
       cursor: first.nextCursor!,
@@ -254,6 +252,49 @@ describe("threadHistoryPaging", () => {
     expect([...older.items, ...first.items].map((row) => row.sourceItemId)).toEqual(
       items.map((row) => row.sourceItemId),
     );
+  });
+
+  it("stops one user turn's window at a wake run once it passes 300 items", () => {
+    const inRun = (index: number, run: number, item: object = {}) => {
+      const row = makeRow(index);
+      return {
+        ...row,
+        item: { ...row.item, runId: RunId.make(`run-${run}`), ...item },
+      } as OrchestrationV2ProjectedTurnItem;
+    };
+    const start = (run: number) =>
+      run === 0
+        ? {
+            type: "user_message",
+            createdBy: "user",
+            creationSource: "web",
+            inputIntent: "turn_start",
+            messageId: MessageId.make("prompt-0"),
+            text: "Prompt 0",
+            attachments: [],
+          }
+        : {
+            type: "notification",
+            source: { kind: "monitor" },
+            outcome: "completed",
+            summary: "Wake",
+          };
+    const items = Array.from({ length: 100 }, (_, run) =>
+      Array.from({ length: 20 }, (_, offset) =>
+        inRun(run * 20 + offset, run, offset === 0 ? start(run) : {}),
+      ),
+    ).flat();
+    const first = selectRecentTimelineWindow({ items, snapshotSequence: 1 });
+    expect(first.items).toHaveLength(300);
+    expect(first.items[0]?.sourceItemId).toBe(`item-${85 * 20}`);
+    const loaded = [...first.items];
+    let cursor = first.nextCursor;
+    while (cursor !== null) {
+      const page = selectHistoryPageFromCursor({ items, cursor, snapshotSequence: 1 });
+      loaded.unshift(...page.items);
+      cursor = page.nextCursor;
+    }
+    expect(loaded.map((row) => row.sourceItemId)).toEqual(items.map((row) => row.sourceItemId));
   });
 
   it("pages agent-only child transcripts instead of dropping their earlier activity", () => {
