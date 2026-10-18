@@ -731,18 +731,6 @@ it.effect("keeps native maintenance commands out of steering and restart message
           next: "/logout",
           mode: "restart_active",
         },
-        {
-          name: "steer-logout",
-          first: "/logout",
-          next: "Continue with the parser",
-          mode: "steer_active",
-        },
-        {
-          name: "steer-compaction",
-          first: "/compact",
-          next: "Continue with the parser",
-          mode: "steer_active",
-        },
       ] as const) {
         const launched = yield* launches.launch(
           launchInput({
@@ -776,6 +764,46 @@ it.effect("keeps native maintenance commands out of steering and restart message
         assert.deepEqual(after.messages, before.messages);
         assert.deepEqual(after.thread.titleRegeneration, before.thread.titleRegeneration);
         assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
+      }
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("queues a steer or restart sent while /compact or /logout runs", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness();
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      for (const scenario of [
+        { name: "steer-compaction", first: "/compact", mode: "steer_active" },
+        { name: "restart-compaction", first: " /COMPACT ", mode: "restart_active" },
+        { name: "steer-logout", first: "/logout", mode: "steer_active" },
+      ] as const) {
+        const launched = yield* launches.launch(
+          launchInput({
+            command: `${scenario.name}:launch`,
+            thread: scenario.name,
+            message: scenario.first,
+          }),
+        );
+        const before = yield* threads.getThreadProjection(launched.threadId);
+        const targetRun = before.runs[0];
+        if (targetRun === undefined) return yield* Effect.die("Launch must create a run");
+        const messageId = MessageId.make(`${scenario.name}:message`);
+        yield* threads.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${scenario.name}:message`),
+          threadId: launched.threadId,
+          messageId,
+          createdBy: "user",
+          creationSource: "web",
+          text: "Continue with the parser",
+          attachments: [],
+          dispatchMode: { type: scenario.mode, targetRunId: targetRun.id },
+        });
+        const after = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(after.runs.find((run) => run.userMessageId === messageId)?.status, "queued");
       }
     }).pipe(Effect.provide(harness.layer));
   }),

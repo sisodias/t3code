@@ -4729,6 +4729,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           dispatchMode = { type: "start_immediately" };
         }
       }
+      // A /compact or /logout turn cannot take a steer or a restart, and the
+      // sender should not have to wait for it: the message runs after it instead.
+      if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+        const targetRunId = dispatchMode.targetRunId;
+        const targetMessageId = projection.runs.find((run) => run.id === targetRunId)?.userMessageId;
+        const targetMessage = projection.messages.find((message) => message.id === targetMessageId);
+        if (targetMessage !== undefined && isNativeMaintenanceCommand(targetMessage)) {
+          dispatchMode = { type: "queue_after_active" };
+        }
+      }
       if (
         command.notification !== undefined &&
         (command.createdBy !== "agent" ||
