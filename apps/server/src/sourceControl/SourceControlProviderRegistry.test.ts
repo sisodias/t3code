@@ -640,3 +640,34 @@ it.effect("asks again once Settings change", () =>
     assert.strictEqual((yield* resolveUnknown(registry, "c")).provider.kind, "github");
   }),
 );
+
+it.effect("remembers a failed provider detection for five minutes", () =>
+  Effect.gen(function* () {
+    let resolves = 0;
+    const cause = new VcsRepositoryDetectionError({
+      operation: "resolve",
+      cwd: "/repo",
+      detail: "raw VCS detection failure",
+      cause: new Error("raw nested failure"),
+    });
+    const registry = yield* makeRegistry({
+      remotes: [],
+      resolve: () => {
+        resolves += 1;
+        return Effect.fail(cause);
+      },
+    });
+
+    yield* registry.resolve({ cwd: "/repo" }).pipe(Effect.flip);
+    yield* registry.resolve({ cwd: "/repo" }).pipe(Effect.flip);
+    assert.strictEqual(resolves, 1);
+
+    yield* TestClock.adjust("4 minutes");
+    yield* registry.resolve({ cwd: "/repo" }).pipe(Effect.flip);
+    assert.strictEqual(resolves, 1);
+
+    yield* TestClock.adjust("2 minutes");
+    yield* registry.resolve({ cwd: "/repo" }).pipe(Effect.flip);
+    assert.strictEqual(resolves, 2);
+  }),
+);

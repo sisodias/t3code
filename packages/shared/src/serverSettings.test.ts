@@ -867,7 +867,7 @@ describe("serverSettings helpers", () => {
       automaticGitFetchInterval: Duration.seconds(15),
     });
     const next = applyServerSettingsPatch(custom, {
-      automaticGitFetchInterval: Duration.seconds(30),
+      automaticGitFetchInterval: Duration.seconds(180),
     });
 
     expect(next.backgroundActivity).toEqual({
@@ -876,7 +876,7 @@ describe("serverSettings helpers", () => {
       overrides: {},
     });
     expect(next.backgroundActivityProfile).toBe("balanced");
-    expect(Duration.toMillis(next.automaticGitFetchInterval)).toBe(30_000);
+    expect(Duration.toMillis(next.automaticGitFetchInterval)).toBe(180_000);
   });
 
   it("drops custom overrides that duplicate the base profile", () => {
@@ -886,7 +886,7 @@ describe("serverSettings helpers", () => {
         profile: "custom",
         baseProfile: "balanced",
         overrides: {
-          automaticGitFetchInterval: Duration.seconds(30),
+          automaticGitFetchInterval: Duration.seconds(180),
         },
       },
     });

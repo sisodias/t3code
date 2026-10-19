@@ -5048,3 +5048,8 @@ it.effect(
       assert.isFalse(denied?.capabilities?.has("device"));
     }),
 );
+
+it("ProviderSessionManagerV2 unloads idle sessions after 10 minutes and caps pins at 30", () => {
+  assert.strictEqual(ProviderSessionManager.DEFAULT_IDLE_TIMEOUT_MS, 10 * 60 * 1000);
+  assert.strictEqual(ProviderSessionManager.DEFAULT_MAX_IDLE_PIN_MS, 30 * 60 * 1000);
+});

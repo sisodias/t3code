@@ -1614,6 +1614,23 @@ function activeProviderGoalForShell(
   return providerThreads.find((thread) => thread.id === activeProviderThreadId)?.goal ?? null;
 }
 
+/** Mirrors the thread.settle refusal in Orchestrator: a queued run that is not automatic blocks settling. */
+function hasQueuedMessageBlockingSettle(
+  projection: Pick<OrchestrationV2ThreadProjection, "messages" | "runs">,
+): boolean {
+  const automaticMessageIds = new Set(
+    projection.messages
+      .filter(
+        (message) =>
+          message.notification !== undefined || message.delegatedCompletion !== undefined,
+      )
+      .map((message) => message.id),
+  );
+  return projection.runs.some(
+    (run) => run.status === "queued" && !automaticMessageIds.has(run.userMessageId),
+  );
+}
+
 function isInterruptibleRunForShell(run: OrchestrationV2ThreadProjection["runs"][number]): boolean {
   return run.status === "preparing" || run.status === "starting" || run.status === "running";
 }
@@ -5688,6 +5705,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'
               )
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_projection_runs queued
+                WHERE queued.thread_id = t.thread_id AND queued.status = 'queued'
+                  AND NOT EXISTS (
+                    SELECT 1 FROM orchestration_v2_projection_messages auto_message
+                    WHERE auto_message.message_id = json_extract(queued.payload_json, '$.userMessageId')
+                      AND (json_extract(auto_message.payload_json, '$.notification') IS NOT NULL
+                        OR json_extract(auto_message.payload_json, '$.delegatedCompletion') IS NOT NULL)
+                  )
+              )
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
             if (rows.length === 0) return [];
@@ -5751,20 +5778,20 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             );
           }),
         )
-        .pipe(Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
+        .pipe(NodeSqliteClient.readOnly, Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
 
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] = (
       threadId,
     ) =>
       Effect.gen(function* () {
-        const rows = yield* sql<PayloadRow>`
+        const rows = yield* NodeSqliteClient.readOnly(sql<PayloadRow>`
           SELECT payload_json
           FROM orchestration_v2_projection_threads
           WHERE deleted_at IS NULL${threadId === undefined ? sql`` : sql` AND thread_id = ${threadId}`}
             AND json_extract(payload_json, '$.archivedAt') IS NULL
             AND json_array_length(payload_json, '$.pullRequests') > 0
           ORDER BY updated_at ASC, thread_id ASC
-        `;
+        `);
         return yield* Effect.forEach(rows, (row) =>
           decodeThreadPayload(row.payload_json).pipe(
             Effect.map((thread): ProjectionThreadPullRequests => ({
@@ -6260,7 +6287,7 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
           const projections = (yield* Ref.get(replayState)).projections;
           return [...projections.values()]
             .filter(
-              ({ thread, runs, runtimeRequests }) =>
+              ({ thread, runs, messages, runtimeRequests }) =>
                 (threadId === undefined || thread.id === threadId) &&
                 thread.deletedAt === null &&
                 thread.archivedAt === null &&
@@ -6268,6 +6295,7 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 thread.pinnedAt == null &&
                 thread.autoSettleDisabledAt == null &&
                 !runs.some(isActivityRunForShell) &&
+                !hasQueuedMessageBlockingSettle({ messages, runs }) &&
                 !runtimeRequests.some((request) => request.status === "pending"),
             )
             .map((projection) => {

@@ -295,7 +295,7 @@ const sweepAgain = Effect.fn("sweepPullRequestSyncHarness")(function* (
   fixture: Harness,
   reactor: PullRequestSyncReactor.PullRequestSyncReactor["Service"],
 ) {
-  yield* TestClock.adjust("1 minute");
+  yield* TestClock.adjust("10 minutes");
   yield* Queue.take(fixture.snapshotReads);
   yield* reactor.drain;
 });
@@ -752,7 +752,7 @@ describe("PullRequestSyncReactor", () => {
           const reactor = yield* startAndSweep(fixture);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 1);
           yield* Ref.set(state, "open");
-          for (let index = 0; index < 14; index += 1) yield* sweepAgain(fixture, reactor);
+          yield* sweepAgain(fixture, reactor);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 1);
           yield* sweepAgain(fixture, reactor);
           assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 2);
@@ -1017,7 +1017,7 @@ describe("PullRequestSyncReactor", () => {
       const parts = Array.isArray(message) ? message : [message];
       if (logLevel === "Warn" && parts[0] === "pull request sync skipped") skips.push(parts);
     });
-    const retryAt = Date.parse(NOW) + 3 * 60_000;
+    const retryAt = Date.parse(NOW) + 15 * 60_000;
     return Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
@@ -1074,10 +1074,9 @@ describe("PullRequestSyncReactor", () => {
           yield* Queue.take(fixture.snapshotReads);
           yield* reactor.drain;
           yield* sweepAgain(fixture, reactor);
-          yield* sweepAgain(fixture, reactor);
           assert.deepStrictEqual(yield* githubReads, [7]);
           assert.strictEqual(skips.length, 1);
-          assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 4);
+          assert.strictEqual((yield* Ref.get(fixture.summaryCalls)).length, 3);
 
           yield* sweepAgain(fixture, reactor);
           assert.sameMembers((yield* githubReads).slice(1), [7, 8]);
@@ -1095,7 +1094,7 @@ describe("PullRequestSyncReactor", () => {
     Effect.scoped(
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse(NOW));
-        const retryAt = Date.parse(NOW) + 3 * 60_000;
+        const retryAt = Date.parse(NOW) + 15 * 60_000;
         const fixture = yield* makeHarness({
           snapshot: makeSnapshot([makeThread("one", { pullRequests: [makeLink(7, null)] })]),
           summary: (input) => Effect.succeed(makeSummary(input, { state: "open" })),
@@ -1123,7 +1122,6 @@ describe("PullRequestSyncReactor", () => {
         yield* Effect.gen(function* () {
           const reactor = yield* startAndSweep(fixture);
           assert.deepStrictEqual(yield* reads, [1, 1]);
-          yield* sweepAgain(fixture, reactor);
           yield* sweepAgain(fixture, reactor);
           assert.deepStrictEqual(yield* reads, [1, 1]);
 

@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import { CommandId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -27,7 +28,7 @@ interface QuietRun {
 
 export const quietRuns = Effect.fn("siso.stuckRunWatchdog.quietRuns")(function* (before: string) {
   const sql = yield* SqlClient.SqlClient;
-  return yield* sql<QuietRun>`
+  return yield* NodeSqliteClient.readOnly(sql<QuietRun>`
     SELECT r.run_id, r.thread_id, t.project_id,
       MAX(
         COALESCE(json_extract(r.payload_json, '$.startedAt'), r.requested_at),
@@ -46,7 +47,7 @@ export const quietRuns = Effect.fn("siso.stuckRunWatchdog.quietRuns")(function* 
       )
     GROUP BY r.run_id
     HAVING last_at < ${before}
-  `;
+  `);
 });
 
 const sweep = Effect.gen(function* () {
