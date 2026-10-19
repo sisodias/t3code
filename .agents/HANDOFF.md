@@ -1,5 +1,13 @@
 # SISO Code: where work stands
 
+## 20 Oct 04:20 (db-stall): step 1 merged (#95); steps 2-4 and the install are open (Shaan: "yes do all of these")
+
+- Step 1 done: Sqlite.ts cache_size 256 MB, mmap 16 GB, temp_store MEMORY (local tests pass; siso-ci was still pending, merged on local tests).
+- INSTALL BLOCKED: `siso/release.sh install` needs the main checkout at origin/main, but its uncommitted apps/web/src/routeTree.gen.ts collides with upstream's change (ff-merge aborts). Fix: owner commits/discards that file (or run the release from a clean worktree), then `siso/release.sh install`. Measure stalls ("event loop stalled" in ~/.local/state/siso-code/server.log) for 10 min after.
+- Step 2 (next): move node:sqlite reads into a worker_thread (packages/shared nodeSqliteClient) so a slow query cannot block the websocket.
+- Step 3: migration after 064 adding indexes: turn_items(run_id), turn_items(thread_id,type), expression indexes on json_extract(payload_json,'$.messageId'), runs '$.userMessageId'/'$.startedAt'. Timed slow statements (live): provider_threads thread-read 18.3 s (62 rows, 0.5 s cold in CLI, so cache/IO not plan), runs last_at sweep 11.1 s, messageId GROUP BY 3.3 s, tokenUsage 5.4 s, userMessageId LIKE 4.5 s. Measure on a `.backup` copy before/after.
+- Step 4: hot/cold split: archive finished threads older than N days (1775 archived threads = 1411 MB of events) to an attached archive DB; then one-time `t3 doctor` VACUUM (~7.5 GB free, 10-25 min, server stopped).
+
 ## 20 Oct (db-stall): event-loop stalls from a 7.1 GB statev2.sqlite
 
 - Bytes (dbstat on a copy): orchestration_events 3538 MB (turn-item.updated 421k rows 1412 MB, node.updated 334 MB, provider-turn.updated 143 MB); projection_turn_items 1419 MB; projection_nodes 458 MB; the event indexes ~720 MB. 1775 archived threads hold 1411 MB of events, mcp: seat threads ~50-86 MB each.
