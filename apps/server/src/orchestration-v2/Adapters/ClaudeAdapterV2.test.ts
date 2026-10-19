@@ -2100,14 +2100,18 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
           spawnClaudeCodeProcess: cli.spawn,
         },
       });
-    }).pipe(
-      Effect.provide(ClaudeAdapterV2.layerQueryRunner),
-      Effect.provideService(
+    });
+  // Built around the whole test, not inside openWith, so the runner exists before a forked open meets the TestClock.
+  const runnerLayer = ClaudeAdapterV2.layerQueryRunner.pipe(
+    Layer.provide(
+      Layer.succeed(
         ProviderEventLoggers.ProviderEventLoggers,
         ProviderEventLoggers.NoOpProviderEventLoggers,
       ),
-      Effect.provide(NodeServices.layer),
-    );
+    ),
+    Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-runner-" })),
+    Layer.provide(NodeServices.layer),
+  );
 
   it.effect("sends MCP servers over stdin, not argv or the environment", () =>
     Effect.gen(function* () {
@@ -2122,7 +2126,7 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
       const spawned = JSON.stringify(cli.spawns);
       assert.notInclude(spawned, "--mcp-config");
       assert.notInclude(spawned, "dummy-mcp-credential");
-    }),
+    }).pipe(Effect.provide(runnerLayer)),
   );
 
   it.effect("closes the CLI when it never answers the MCP registration", () =>
@@ -2134,7 +2138,7 @@ describe("ClaudeAdapterV2 MCP credential channel", () => {
 
       assert.equal(opened._tag, "Failure");
       assert.isTrue(cli.closed());
-    }),
+    }).pipe(Effect.provide(runnerLayer)),
   );
 });
 
