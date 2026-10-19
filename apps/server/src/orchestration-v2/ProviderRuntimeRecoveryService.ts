@@ -29,9 +29,11 @@ import {
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
 import {
+  awaitingProviderThreadId,
   cancelledRosterTaskWork,
   cancelledTurnItemWork,
   mergeRestartCancelledBackgroundWork,
+  neverStarted,
 } from "./RestartBackgroundNote.ts";
 
 export class ProviderRuntimeRecoveryError extends Schema.TaggedError<ProviderRuntimeRecoveryError>()(
@@ -162,6 +164,7 @@ function latestStartedRun(
       run.providerThreadId === providerThreadId &&
       run.status !== "queued" &&
       run.status !== "rolled_back" &&
+      !neverStarted(run) &&
       (latest === undefined || runRanAfter(run, latest))
         ? run
         : latest,
@@ -175,11 +178,33 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
+  /**
+   * A session shared by several threads (one Codex app server) is stopped by the
+   * first thread recovery reaches. It was live when the server went down, so a
+   * later thread still decides its wake as if it were.
+   */
+  const sessionsLiveAtStart = (
+    projection: ProjectionStore.ProjectionRuntimeRecoveryState,
+    stoppedThisPass: ReadonlyMap<string, RecoverySession>,
+  ) => {
+    const sessions = new Map(projection.providerSessions.map((session) => [session.id, session]));
+    for (const providerThread of projection.providerThreads) {
+      const stopped =
+        providerThread.providerSessionId === null
+          ? undefined
+          : stoppedThisPass.get(providerThread.providerSessionId);
+      if (stopped !== undefined) sessions.set(stopped.id, stopped);
+    }
+    return [...sessions.values()];
+  };
+
   const reconcileProjection = Effect.fn("ProviderRuntimeRecoveryService.reconcileProjection")(
     function* (
       projection: ProjectionStore.ProjectionRuntimeRecoveryState,
       trigger: "startup" | "shutdown",
       continueAfterRestart: boolean,
+      stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
     ) {
       const now = yield* DateTime.now;
       const runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
@@ -259,21 +284,23 @@ export const make = Effect.gen(function* () {
         item: OrchestrationV2ThreadProjection["turnItems"][number],
       ) => {
         if (!isBackgroundCapableTurnItemType(item.type)) return;
-        const work = cancelledTurnItemWork(item);
-        if (work === undefined) return;
-        recordCancelledBackgroundWork(
-          item.providerThreadId ??
-            projection.runs.find((run) => run.id === item.runId)?.providerThreadId,
-          work,
+        const awaitingId = awaitingProviderThreadId(item, projection.runs);
+        const ownProviderThread =
+          item.providerThreadId === awaitingId
+            ? undefined
+            : (projection.providerThreads ?? []).find(
+                (candidate) => candidate.id === item.providerThreadId,
+              );
+        const work = cancelledTurnItemWork(
+          item,
+          ownProviderThread?.nativeThreadRef?.nativeId ?? undefined,
         );
+        if (work === undefined) return;
+        recordCancelledBackgroundWork(awaitingId, work);
         if (item.nativeItemRef?.nativeId != null) {
           cancelledBackgroundNativeIds.add(item.nativeItemRef.nativeId);
         }
       };
-      const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(projection, now)
-          : undefined;
       // Queued runs have not started provider work. Preserve their execution
       // identities and order, but require explicit consent before draining them.
       // siso: with "continue threads after server update" on, the restart itself is consent;
@@ -421,7 +448,11 @@ export const make = Effect.gen(function* () {
               candidate.status === "running" ||
               candidate.status === "waiting"),
         )) {
+          // A native subagent does not come back when its cut turn resumes, so the
+          // turn's continuation is told to restart it.
           if (run.status === "waiting") recordCancelledBackgroundItem(item);
+          else if (item.type === "subagent" && item.origin === "provider_native")
+            recordCancelledBackgroundItem(item);
           events.push({
             id: yield* allocateEventId(),
             type: "turn-item.updated",
@@ -538,7 +569,13 @@ export const make = Effect.gen(function* () {
         }
         if (providerThread.ownerNodeId === null) {
           for (const task of providerThread.pendingBackgroundTasks ?? []) {
-            if (cancelledBackgroundNativeIds.has(task.taskId)) continue;
+            // A subagent already recorded covers the shells it started.
+            if (
+              cancelledBackgroundNativeIds.has(task.taskId) ||
+              (task.parentTaskId !== undefined &&
+                cancelledBackgroundNativeIds.has(task.parentTaskId))
+            )
+              continue;
             cancelledBackgroundNativeIds.add(task.taskId);
             recordCancelledBackgroundWork(providerThread.id, cancelledRosterTaskWork(task));
           }
@@ -594,8 +631,15 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-      // siso: a settled turn whose background work the restart killed is woken
-      // with the note, so an agent waiting on a task comes back instead of going quiet.
+      const continuationRun =
+        continueAfterRestart && trigger === "startup"
+          ? restartContinuationRun(
+              { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
+              now,
+            )
+          : undefined;
+      // siso: a settled turn whose background work the restart killed (shells included) is woken
+      // with the note at startup, so an agent waiting on a release or build comes back.
       const resumeRun =
         continuationRun ?? (continueAfterRestart && trigger === "startup" ? wakeRun : undefined);
       const effects: Array<EffectOutbox.PendingOrchestrationEffectV2> = resumeRun
@@ -684,6 +728,7 @@ export const make = Effect.gen(function* () {
       let closedRequests = 0;
       let retiredEffects = 0;
       const continuedThreadIds: Array<ThreadId> = [];
+      const stoppedThisPass = new Map<string, RecoverySession>();
       for (const threadId of threadIds) {
         const projection = yield* projections.getRuntimeRecoveryProjection(threadId).pipe(
           Effect.mapError(
@@ -699,7 +744,12 @@ export const make = Effect.gen(function* () {
           continueAfterRestart !== null &&
           resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
             .continueThreadsAfterServerUpdate;
-        const result = yield* reconcileProjection(projection, trigger, enabled);
+        const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);
+        for (const session of projection.providerSessions) {
+          if (session.status !== "stopped" && session.status !== "error") {
+            stoppedThisPass.set(session.id, session);
+          }
+        }
         terminalizedRuns += result.terminalizedRuns;
         stoppedSessions += result.stoppedSessions;
         closedRequests += result.closedRequests;

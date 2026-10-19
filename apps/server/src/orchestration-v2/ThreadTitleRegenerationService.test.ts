@@ -1,7 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- siso: a temp seats file for the seat case.
-import * as NodeFs from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off
-import * as NodeOs from "node:os";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodePath from "node:path";
 
@@ -344,9 +343,9 @@ describe("ThreadTitleRegenerationService", () => {
   // siso: an owner seat keeps the name Shaan gave it.
   it.effect("never renames an owner seat", () =>
     Effect.gen(function* () {
-      const dir = NodeFs.mkdtempSync(NodePath.join(NodeOs.tmpdir(), "siso-seat-title-"));
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "siso-seat-title-"));
       const file = NodePath.join(dir, "t3-seats.json");
-      NodeFs.writeFileSync(file, JSON.stringify({ "Agent Zero": { thread: "thread:title:seat" } }));
+      NodeFS.writeFileSync(file, JSON.stringify({ "Agent Zero": { thread: "thread:title:seat" } }));
       process.env.SISO_SEATS_FILE = file;
       const harness = makeHarness({
         generateTitle: () => Effect.succeed({ title: "Restore Agent Zero Thread Navigation" }),
