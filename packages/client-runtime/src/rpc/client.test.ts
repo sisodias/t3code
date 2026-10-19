@@ -156,6 +156,51 @@ describe("environment RPC", () => {
     }),
   );
 
+  it.effect("sends a request once the session returns during a reconnect", () =>
+    Effect.gen(function* () {
+      const client = {
+        [WS_METHODS.cloudGetRelayClientStatus]: () =>
+          Effect.succeed({ status: "available", version: "2026.6.0" }),
+      } as unknown as WsRpcProtocolClient;
+      const { activeSession, supervisor } = yield* makeHarness();
+      const resultFiber = yield* Effect.forkChild(
+        request(WS_METHODS.cloudGetRelayClientStatus, {}).pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        ),
+      );
+
+      yield* TestClock.adjust("10 seconds");
+      yield* SubscriptionRef.set(activeSession, Option.some(session(client)));
+
+      expect(yield* Fiber.join(resultFiber)).toEqual({
+        status: "available",
+        version: "2026.6.0",
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect("fails a request that finds no session for 30 seconds", () =>
+    Effect.gen(function* () {
+      const { supervisor } = yield* makeHarness();
+      const errorFiber = yield* Effect.forkChild(
+        Effect.flip(
+          request(WS_METHODS.cloudGetRelayClientStatus, {}).pipe(
+            Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          ),
+        ),
+      );
+
+      yield* TestClock.adjust("29 seconds");
+      expect(errorFiber.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust("1 second");
+
+      expect(yield* Fiber.join(errorFiber)).toMatchObject({
+        _tag: "EnvironmentRpcUnavailableError",
+        message: "Test environment is not connected.",
+      });
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("binds finite streaming commands to one active session", () =>
     Effect.gen(function* () {
       const firstEvents = yield* Queue.unbounded<RelayClientInstallProgressEvent>();

@@ -48,7 +48,7 @@ const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
 const establishmentTimeout = Duration.fromInputUnsafe(CONNECTION_ESTABLISHMENT_TIMEOUT);
 const synchronizationTimeout = Duration.fromInputUnsafe("75 seconds");
 const CONNECTION_PROBE_TIMEOUT = "15 seconds";
-const QUICK_CONNECTION_PROBE_TIMEOUT = "3 seconds";
+const QUICK_CONNECTION_PROBE_TIMEOUT = "15 seconds";
 const BACKOFF_RESET_AFTER_MS = 30_000;
 const BETTER_ROUTE_CHECK_INTERVAL = "60 seconds";
 // A better route that answered the check but then failed to connect is not
@@ -609,10 +609,20 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
         ]);
         if (probeEvent._tag === "TimedOut") {
           yield* Fiber.interrupt(probe);
-          return yield* new ConnectionTransientError({
-            reason: "timeout",
-            detail: `${target.label} did not respond to a connection health check.`,
-          });
+          // A slow server is not a dead socket: the RPC ping timeout closes a socket
+          // that sends no frames, so that decides. A network change still replaces the
+          // session at once, since its old route is probably gone.
+          if (
+            next._tag === "NetworkChanged" ||
+            (next._tag === "Wakeup" && next.reason === "network-changed")
+          ) {
+            return yield* new ConnectionTransientError({
+              reason: "timeout",
+              detail: `${target.label} did not respond to a connection health check.`,
+            });
+          }
+          yield* Ref.set(probeUnanswered, false);
+          break;
         }
         if (probeEvent._tag === "ProbeCompleted") {
           if (Exit.isSuccess(probeEvent.exit)) {

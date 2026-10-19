@@ -129,22 +129,34 @@ export type EnvironmentRpcStreamFailure<TTag extends EnvironmentStreamRpcTag> =
     ? E
     : never;
 
+// A request made during a reconnect waits for the socket to come back. A
+// server stall of tens of seconds reconnects in about that time, and failing at
+// once shows the user a message that was never sent.
+const SESSION_WAIT_TIMEOUT = "30 seconds";
+
 const currentSession = Effect.fn("EnvironmentRpc.currentSession")(function* () {
   const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-  return yield* SubscriptionRef.get(supervisor.session).pipe(
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.fail(
-            new EnvironmentRpcUnavailableError({
-              environmentId: supervisor.target.environmentId,
-              message: `${supervisor.target.label} is not connected.`,
-            }),
-          ),
-        onSome: Effect.succeed,
-      }),
-    ),
+  // changes replays nothing, so the value already in place is read first.
+  const session = yield* Stream.concat(
+    Stream.fromEffect(SubscriptionRef.get(supervisor.session)),
+    SubscriptionRef.changes(supervisor.session),
+  ).pipe(
+    Stream.filter(Option.isSome),
+    Stream.map((session) => session.value),
+    Stream.runHead,
+    Effect.timeoutOption(SESSION_WAIT_TIMEOUT),
+    Effect.map(Option.flatten),
   );
+  return yield* Option.match(session, {
+    onNone: () =>
+      Effect.fail(
+        new EnvironmentRpcUnavailableError({
+          environmentId: supervisor.target.environmentId,
+          message: `${supervisor.target.label} is not connected.`,
+        }),
+      ),
+    onSome: Effect.succeed,
+  });
 });
 
 export const getInitialServerConfig = Effect.fn("EnvironmentRpc.getInitialServerConfig")(

@@ -87,6 +87,7 @@ import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@t3tools/client-runtime/errors";
+import { EnvironmentRpcUnavailableError, isRpcClientError } from "@t3tools/client-runtime/rpc";
 import { readPastedComposerContext } from "./composerInlineTokenPaste";
 import { isPasteAsTextShortcut } from "@t3tools/client-runtime/text-paste";
 import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
@@ -5990,6 +5991,7 @@ export default function ChatView(props: ChatViewProps) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
+    resend?: { messageId: MessageId; commandId: CommandId },
   ) => {
     e?.preventDefault();
     if (
@@ -6373,7 +6375,9 @@ export default function ChatView(props: ChatViewProps) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    const messageIdForSend = newMessageId();
+    // A resend reuses the ids of the attempt it retries, so the server replays that command's receipt.
+    const messageIdForSend = resend?.messageId ?? newMessageId();
+    const commandIdForSend = resend?.commandId ?? CommandId.make(randomUUID());
     const messageCreatedAt = new Date().toISOString();
     // A stale Claude session compacts before this message so the turn does not re-read the
     // old history. The message queues behind the /compact run, since steering into it is
@@ -6973,6 +6977,7 @@ export default function ChatView(props: ChatViewProps) {
       const startPromise = startThreadTurn({
         environmentId,
         input: {
+          commandId: commandIdForSend,
           threadId: threadIdForSend,
           message: {
             messageId: messageIdForSend,
@@ -7146,10 +7151,20 @@ export default function ChatView(props: ChatViewProps) {
         );
         // siso: say it plainly, even when the error is a dropped connection T3 hides
         if (!(backgroundDraftOpened && draftId)) {
+          // A reply lost to a dropped socket may already be committed, so a retry reuses the
+          // command id and the server replays it. A server rejection keeps its receipt and
+          // would be replayed as a rejection, so that retry gets a new id.
+          const resend =
+            isRpcClientError(error) || error instanceof EnvironmentRpcUnavailableError
+              ? { messageId: messageIdForSend, commandId: commandIdForSend }
+              : undefined;
           sisoSendFailed({
             reason: error instanceof Error ? error.message : "The server did not take it.",
             text: messageTextForSend,
-            retry: promptRef.current === messageTextForSend ? () => void onSend() : null,
+            retry:
+              promptRef.current === messageTextForSend
+                ? () => void onSend(undefined, "auto", "foreground", undefined, resend)
+                : null,
           });
         }
         if (backgroundDraftOpened && draftId) {
