@@ -97,6 +97,32 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
 
 const parentThreadId = ThreadId.make("thread:mcp-orchestrator-parent");
 const projectId = ProjectId.make("project:mcp-orchestrator");
+// These cancellation/status fixtures need a deliberate queued turn; MCP queue now auto-steers.
+const queueFollowup = (threadId: ThreadId, text: string, key: string) =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const result = yield* threads.sendToThread({
+      projectId,
+      threadId,
+      commandId: CommandId.make(key),
+      messageId: MessageId.make(key),
+      senderThreadId: parentThreadId,
+      text,
+      attachments: [],
+      mode: "queue",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    return {
+      threadId,
+      messageId: MessageId.make(key),
+      runId: result.run.id,
+      taskId: result.run.delegatedTaskId,
+      status: result.run.status,
+      delivery: result.delivery,
+    };
+  });
+
 const codexInstanceId = ProviderInstanceId.make("codex");
 const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
 const codexModel = "gpt-5.4";
@@ -1864,15 +1890,11 @@ describe("orchestrator MCP toolkit", () => {
                 legacyDelegatedRun,
               ),
             ).toBe(false);
-            const heldFollowupCall = yield* invoke("t3_thread_send", {
-              threadId: delegated.childThreadId,
-              message: "This queued follow-up must remain stopped until resumed.",
-              mode: "queue",
-              clientRequestId: "delegated-child-held-followup",
-            });
-            const heldFollowup = yield* decodeThreadSendResult(
-              heldFollowupCall.structuredContent,
-            ).pipe(Effect.orDie);
+            const heldFollowup = yield* queueFollowup(
+              delegated.childThreadId,
+              "This queued follow-up must remain stopped until resumed.",
+              "delegated-child-held-followup",
+            );
             expect(heldFollowup.taskId).toBeDefined();
             const completedTaskCancelCall = yield* invoke("task_cancel", {
               taskId: delegated.taskId,
@@ -4204,15 +4226,11 @@ describe("orchestrator MCP toolkit", () => {
               ),
             );
 
-          const queuedFollowupCall = yield* invoke("t3_thread_send", {
-            threadId: delegated.childThreadId,
-            message: queuedFollowupPrompt,
-            mode: "queue",
-            clientRequestId: "delegated-child-replay-queued-1",
-          });
-          const queuedFollowup = yield* decodeThreadSendResult(
-            queuedFollowupCall.structuredContent,
-          ).pipe(Effect.orDie);
+          const queuedFollowup = yield* queueFollowup(
+            delegated.childThreadId,
+            queuedFollowupPrompt,
+            "delegated-child-replay-queued-1",
+          );
           expect(queuedFollowup).toMatchObject({
             status: "queued",
             delivery: "queued",

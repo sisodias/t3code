@@ -11,7 +11,7 @@ describe("resolveComposerDispatchMode", () => {
   });
 
   it("steers by default and reserves Mod+Enter for queueing while running", () => {
-    expect(resolveComposerDispatchMode({ running: true, alternateModifier: false })).toBe("steer");
+    expect(resolveComposerDispatchMode({ running: true, alternateModifier: false })).toBe("auto");
     expect(resolveComposerDispatchMode({ running: true, alternateModifier: true })).toBe("queue");
   });
 
@@ -43,14 +43,14 @@ describe("resolveComposerDispatchMode", () => {
           alternateModifier: false,
           activeTurnDefault,
         }),
-      ).toBe(activeTurnDefault);
+      ).toBe(activeTurnDefault === "steer" ? "auto" : activeTurnDefault);
       expect(
         resolveComposerDispatchMode({
           running: true,
           alternateModifier: true,
           activeTurnDefault,
         }),
-      ).toBe(alternateAction);
+      ).toBe(alternateAction === "steer" ? "auto" : alternateAction);
       expect(
         resolveComposerDispatchMode({
           running: false,
@@ -64,7 +64,7 @@ describe("resolveComposerDispatchMode", () => {
     },
   );
 
-  it("queues with or without the modifier while steering is unavailable", () => {
+  it("preserves auto-steering intent while unavailable and allows deliberate queueing", () => {
     for (const alternateModifier of [false, true]) {
       expect(
         resolveComposerDispatchMode({
@@ -73,7 +73,7 @@ describe("resolveComposerDispatchMode", () => {
           activeTurnDefault: "steer",
           canSteer: false,
         }),
-      ).toBe("queue");
+      ).toBe(alternateModifier ? "queue" : "auto");
     }
   });
 

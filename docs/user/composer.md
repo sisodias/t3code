@@ -62,6 +62,11 @@ If your **Send shortcut** requires `Cmd+Enter` or `Ctrl+Enter`, that shortcut us
 your default follow-up behavior; add **Shift** to use the opposite action. This
 applies only to multiline messages when you choose the multiline send option.
 
+Messages sent with the default Steer behavior wait briefly if the turn is still
+starting or compacting, then steer as soon as it can accept input. Messages you
+explicitly queue remain queued. Automatic command and delegated task completion
+notices also remain queued.
+
 Use `Cmd+Shift+Enter` on macOS or `Ctrl+Shift+Enter` on Windows and Linux to send
 the oldest queued message as a steer. This leaves the current draft intact and
 requires an active turn that supports steering. If that shortcut sends the opposite

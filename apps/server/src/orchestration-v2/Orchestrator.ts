@@ -5141,7 +5141,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const autoSteerHold =
           command.deliveryIntent === "auto" &&
           worktreeMissingRun === undefined &&
-          projection.runs.some((candidate) => candidate.status === "starting") &&
+          command.notification === undefined &&
+          command.delegatedCompletion === undefined &&
           (yield* serverSettings.getSettings.pipe(Effect.orDie)).autoSteerEnabled;
         const run: OrchestrationV2Run = {
           id: runId,

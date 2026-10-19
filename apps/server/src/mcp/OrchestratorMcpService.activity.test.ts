@@ -365,6 +365,7 @@ it("taskStatus returns task.providerInstanceId rather than the driver kind", asy
 });
 
 it("readThread and sendToThread reach threads in other projects", async () => {
+  const sentModes: string[] = [];
   let parentShell: OrchestrationV2ThreadShell | null = null;
   let parentRuns: ReadonlyArray<unknown> = [
     makeRun({ id: RunId.make("run-parent-live"), ordinal: 1, status: "running" }),
@@ -457,11 +458,13 @@ it("readThread and sendToThread reach threads in other projects", async () => {
                     threadId: input.threadId,
                   }),
                 ),
-          sendToThread: () =>
-            Effect.succeed({
+          sendToThread: (input) => {
+            sentModes.push(input.mode);
+            return Effect.succeed({
               run: { id: "run-foreign", status: "queued" },
               delivery: "started",
-            } as unknown as ThreadManagementService.ThreadManagementSendResult),
+            } as unknown as ThreadManagementService.ThreadManagementSendResult);
+          },
         } satisfies Partial<ThreadManagementService.ThreadManagementService["Service"]>),
         ServerSettings.layerTest(),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
@@ -502,6 +505,14 @@ it("readThread and sendToThread reach threads in other projects", async () => {
       message: "hi",
     });
     expect(sent.threadId).toBe(foreignThreadId);
+    for (const mode of ["queue", "auto", "steer", "restart"] as const) {
+      yield* service.sendToThread(makeScope(), {
+        threadId: foreignThreadId,
+        message: `Follow-up using ${mode}`,
+        mode,
+      });
+    }
+    expect(sentModes).toEqual(["auto", "auto", "auto", "steer", "restart"]);
 
     parentRuns = [];
     yield* service.readThread(makeScope(), { threadId: foreignThreadId });

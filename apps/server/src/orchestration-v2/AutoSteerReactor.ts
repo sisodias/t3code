@@ -7,10 +7,11 @@ import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
- * siso: a message sent while a turn was still starting is held with `autoSteer`.
+ * siso: a message sent while a turn was not yet steerable is held with `autoSteer`.
  * The moment the turn becomes steerable (run running + provider turn running),
  * promote the held message to a steer instead of waiting for the turn to end.
  */
@@ -32,20 +33,45 @@ const make = Effect.gen(function* () {
       const projection = yield* projections.getThreadRecords(event.threadId, [
         "runs",
         "providerTurns",
+        "providerThreads",
+        "providerSessions",
+        "messages",
       ]);
       const held = projection.runs
-        .filter((run) => run.status === "queued" && run.autoSteer === true)
+        .filter((run) => {
+          const message = projection.messages.find((message) => message.id === run.userMessageId);
+          return (
+            run.status === "queued" &&
+            run.autoSteer === true &&
+            run.queueHeld !== true &&
+            message !== undefined &&
+            message.notification === undefined &&
+            message.delegatedCompletion === undefined &&
+            !isNativeMaintenanceCommand(message)
+          );
+        })
         .toSorted((a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal));
       if (held.length === 0) return;
       const target = projection.runs
-        .filter(
-          (run) =>
+        .filter((run) => {
+          const message = projection.messages.find((message) => message.id === run.userMessageId);
+          const thread = projection.providerThreads.find(
+            (thread) => thread.id === run.providerThreadId,
+          );
+          const session = projection.providerSessions.find(
+            (session) => session.id === thread?.providerSessionId,
+          );
+          return (
+            message !== undefined &&
+            !isNativeMaintenanceCommand(message) &&
+            session?.capabilities.turns.supportsActiveSteering === true &&
             run.status === "running" &&
             run.activeAttemptId !== null &&
             projection.providerTurns.some(
               (turn) => turn.runAttemptId === run.activeAttemptId && turn.status === "running",
-            ),
-        )
+            )
+          );
+        })
         .toSorted((a, b) => b.ordinal - a.ordinal)[0];
       if (target === undefined) return;
       for (const queued of held) {

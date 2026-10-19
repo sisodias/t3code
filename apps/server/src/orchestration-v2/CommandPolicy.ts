@@ -169,6 +169,14 @@ function resolveDeliveryIntent(
     return { type: "queue_after_active" };
   }
 
+  if (
+    !projection.providerTurns.some(
+      (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
+    )
+  ) {
+    return { type: "queue_after_active" };
+  }
+
   const providerThread = projection.providerThreads.find(
     (candidate) => candidate.id === activeRun.providerThreadId,
   );

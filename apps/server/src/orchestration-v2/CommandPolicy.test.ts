@@ -39,8 +39,17 @@ function dispatchProjection(
     runs:
       sessionCapabilities === undefined
         ? []
-        : [{ id: activeRunId, status: "running", providerThreadId, userMessageId }],
+        : [
+            {
+              id: activeRunId,
+              status: "running",
+              activeAttemptId: "attempt-1",
+              providerThreadId,
+              userMessageId,
+            },
+          ],
     messages: [{ id: userMessageId, text: "first", attachments: [] }],
+    providerTurns: [{ runAttemptId: "attempt-1", status: "running" }],
     providerThreads:
       sessionCapabilities === undefined ? [] : [{ id: providerThreadId, providerSessionId }],
     providerSessions:
@@ -675,4 +684,21 @@ it("auto delivery holds for a starting run, and an explicit queue never steers",
     ),
     { type: "queue_after_active" },
   );
+});
+
+it("queues auto intent until a running provider turn is available", () => {
+  const projection = dispatchProjection(baseCapabilities);
+  for (const status of ["pending", "completed", "failed"] as const) {
+    assert.deepEqual(
+      CommandPolicy.resolveMessageDispatchIntent(
+        {
+          ...projection,
+          providerTurns: projection.providerTurns.map((turn) => ({ ...turn, status })),
+        },
+        { type: "start_immediately" },
+        "auto",
+      ),
+      { type: "queue_after_active" },
+    );
+  }
 });

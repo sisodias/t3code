@@ -617,6 +617,7 @@ it.effect(
         });
         assert.equal(followUp.delivery, "queued");
         assert.equal(followUp.run.status, "queued");
+        assert.equal(followUp.run.autoSteer, true);
         assert.equal(
           (yield* threads.getThreadRecords(launched.threadId, ["nodes"])).nodes.find(
             (node) => node.runId === followUp.run.id && node.kind === "root_turn",

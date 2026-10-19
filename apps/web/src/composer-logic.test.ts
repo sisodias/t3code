@@ -129,7 +129,13 @@ describe("composerSubmissionIntentForKey", () => {
             activeTurnDefault,
           }),
         ).toBe(
-          requiresModifier ? activeTurnDefault : activeTurnDefault === "queue" ? "steer" : "queue",
+          requiresModifier
+            ? activeTurnDefault === "steer"
+              ? "auto"
+              : "queue"
+            : activeTurnDefault === "queue"
+              ? "auto"
+              : "queue",
         );
         expect(
           resolveComposerDispatchMode({
@@ -137,7 +143,7 @@ describe("composerSubmissionIntentForKey", () => {
             alternateModifier: alternateIntent === "alternate",
             activeTurnDefault,
           }),
-        ).toBe(activeTurnDefault === "queue" ? "steer" : "queue");
+        ).toBe(activeTurnDefault === "queue" ? "auto" : "queue");
       }
       expect(
         composerSubmissionIntentForKey({
