@@ -2,6 +2,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
@@ -20,10 +22,11 @@ const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
   getDescriptor: Effect.die("unused"),
 });
 
-const makeRegistry = (now: () => number, httpServer = fakeHttpServer) =>
+const makeRegistry = (now: () => number, httpServer = fakeHttpServer, secretsDir?: string) =>
   McpSessionRegistry.__testing
     .make({
       now,
+      ...(secretsDir === undefined ? {} : { secretsDir }),
       livenessWindowMs: 100,
     })
     .pipe(
@@ -177,4 +180,132 @@ it.effect("does not keep credentials of other threads alive", () =>
 
     expect(yield* registry.resolve(token)).toBeUndefined();
   }),
+);
+
+const persistenceTest = <E>(
+  test: (secretsDir: string, fs: FileSystem.FileSystem, filePath: string) => Effect.Effect<void, E>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const secretsDir = yield* fs.makeTempDirectoryScoped({ prefix: "mcp-registry-test-" });
+      yield* test(secretsDir, fs, path.join(secretsDir, "mcp-sessions.json"));
+    }),
+  ).pipe(Effect.provide(NodeServices.layer));
+
+it.effect(
+  "restores hashed credentials, owner scope and capabilities after a rebuild with mode 0600",
+  () =>
+    persistenceTest((directory, fs, filePath) =>
+      Effect.gen(function* () {
+        const registry = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+        const issued = yield* registry.issue({
+          threadId: ThreadId.make("persisted-thread"),
+          providerInstanceId: ProviderInstanceId.make("claude"),
+          capabilities: new Set(["device"]),
+        });
+        const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+        const contents = yield* fs.readFileString(filePath);
+        // Boolean assertions avoid exposing credentials in a failed assertion diff.
+        expect(contents.includes(token)).toBe(false);
+        expect(contents.includes(issued.config.authorizationHeader)).toBe(false);
+        expect((yield* fs.stat(filePath)).mode & 0o777).toBe(0o600);
+        const rebuilt = yield* makeRegistry(() => 1_050, fakeHttpServer, directory);
+        const resolved = yield* rebuilt.resolve(token);
+        expect(resolved).toEqual(yield* registry.resolve(token));
+        expect(resolved?.thread.providerSessionId).toBe(issued.config.providerSessionId);
+        expect(resolved?.capabilities.has("preview")).toBe(false);
+        expect(resolved?.capabilities.has("device")).toBe(true);
+      }),
+    ),
+);
+
+it.effect("persists all revocation paths across rebuilds", () =>
+  persistenceTest((directory) =>
+    Effect.gen(function* () {
+      for (const kind of ["thread", "provider", "all"] as const) {
+        const registry = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+        const threadId = ThreadId.make(`revoke-${kind}`);
+        const issued = yield* registry.issue({
+          threadId,
+          providerInstanceId: ProviderInstanceId.make("claude"),
+        });
+        const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+        yield* kind === "thread"
+          ? registry.revokeThread(threadId)
+          : kind === "provider"
+            ? registry.revokeProviderSession(issued.config.providerSessionId)
+            : registry.revokeAll;
+        const rebuilt = yield* makeRegistry(() => 1_001, fakeHttpServer, directory);
+        expect((yield* rebuilt.resolve(token)) === undefined).toBe(true);
+      }
+    }),
+  ),
+);
+
+it.effect("prunes expired credentials at startup and does not resurrect them", () =>
+  persistenceTest((directory, fs, filePath) =>
+    Effect.gen(function* () {
+      const registry = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+      const issued = yield* registry.issue({
+        threadId: ThreadId.make("expired"),
+        providerInstanceId: ProviderInstanceId.make("claude"),
+      });
+      const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+      const rebuilt = yield* makeRegistry(() => 1_101, fakeHttpServer, directory);
+      expect((yield* rebuilt.resolve(token)) === undefined).toBe(true);
+      expect(JSON.parse(yield* fs.readFileString(filePath)).records).toEqual([]);
+      const earlierClock = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+      expect((yield* earlierClock.resolve(token)) === undefined).toBe(true);
+    }),
+  ),
+);
+
+it.effect("persists liveness from both touch and resolve", () =>
+  persistenceTest((directory) =>
+    Effect.gen(function* () {
+      let timestamp = 1_000;
+      const registry = yield* makeRegistry(() => timestamp, fakeHttpServer, directory);
+      const threadId = ThreadId.make("alive");
+      const issued = yield* registry.issue({
+        threadId,
+        providerInstanceId: ProviderInstanceId.make("claude"),
+      });
+      const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+      timestamp = 1_099;
+      yield* registry.touch(threadId);
+      const rebuilt = yield* makeRegistry(() => timestamp, fakeHttpServer, directory);
+      timestamp = 1_198;
+      expect((yield* rebuilt.resolve(token)) !== undefined).toBe(true);
+      timestamp = 1_297;
+      const rebuiltAgain = yield* makeRegistry(() => timestamp, fakeHttpServer, directory);
+      expect((yield* rebuiltAgain.resolve(token)) !== undefined).toBe(true);
+    }),
+  ),
+);
+
+it.effect("starts empty for corrupt JSON and invalid persisted records", () =>
+  persistenceTest((directory, fs, filePath) =>
+    Effect.gen(function* () {
+      for (const contents of ["{broken", JSON.stringify({ version: 1, records: [{}] })]) {
+        const before = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+        const previous = yield* before.issue({
+          threadId: ThreadId.make("before-corruption"),
+          providerInstanceId: ProviderInstanceId.make("claude"),
+        });
+        const previousToken = previous.config.authorizationHeader.replace(/^Bearer\s+/, "");
+        yield* fs.writeFileString(filePath, contents);
+        const registry = yield* makeRegistry(() => 1_000, fakeHttpServer, directory);
+        expect((yield* registry.resolve(previousToken)) === undefined).toBe(true);
+        const issued = yield* registry.issue({
+          threadId: ThreadId.make("after-corruption"),
+          providerInstanceId: ProviderInstanceId.make("claude"),
+        });
+        const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
+        const rebuilt = yield* makeRegistry(() => 1_001, fakeHttpServer, directory);
+        expect((yield* rebuilt.resolve(token)) !== undefined).toBe(true);
+      }
+    }),
+  ),
 );

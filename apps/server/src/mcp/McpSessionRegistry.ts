@@ -4,10 +4,14 @@ import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -47,14 +51,43 @@ export class McpSessionRegistry extends Context.Service<
 interface CredentialRecord {
   readonly tokenHash: string;
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
-  readonly lastAliveAt: number;
+  readonly expiresAt: number;
 }
+
+const PersistedRegistry = Schema.fromJsonString(
+  Schema.Struct({
+    version: Schema.Literal(1),
+    records: Schema.Array(
+      Schema.Struct({
+        tokenHash: Schema.String,
+        expiresAt: Schema.Number,
+        scope: Schema.Struct({
+          environmentId: Schema.String,
+          requestNamespace: Schema.String,
+          thread: Schema.Struct({
+            threadId: Schema.String,
+            providerSessionId: Schema.String,
+            providerInstanceId: Schema.String,
+          }),
+          capabilities: Schema.Array(
+            Schema.Literals(["preview", "orchestration", "worktree", "device", "pull-requests"]),
+          ),
+          issuedAt: Schema.Number,
+        }),
+      }),
+    ),
+  }),
+);
+
+const encodePersistedRegistry = Schema.encodeEffect(PersistedRegistry);
+const decodePersistedRegistry = Schema.decodeUnknownEffect(PersistedRegistry);
 
 interface RegistryState {
   readonly records: ReadonlyMap<string, CredentialRecord>;
 }
 
 export interface McpSessionRegistryOptions {
+  readonly secretsDir?: string;
   readonly livenessWindowMs?: number;
   readonly now?: () => number;
 }
@@ -83,9 +116,91 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
-  const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const filePath =
+    options.secretsDir === undefined
+      ? undefined
+      : path.join(options.secretsDir, "mcp-sessions.json");
   const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
+  const persist = (records: ReadonlyMap<string, CredentialRecord>) =>
+    filePath === undefined
+      ? Effect.void
+      : Effect.scoped(
+          Effect.gen(function* () {
+            yield* fs.makeDirectory(path.dirname(filePath), { recursive: true, mode: 0o700 });
+            const directory = yield* fs.makeTempDirectoryScoped({
+              directory: path.dirname(filePath),
+              prefix: "mcp-sessions-",
+            });
+            const temporaryPath = path.join(directory, "records.json");
+            yield* fs.writeFileString(
+              temporaryPath,
+              yield* encodePersistedRegistry({
+                version: 1,
+                records: Array.from(records.values(), (record) => ({
+                  ...record,
+                  scope: { ...record.scope, capabilities: [...record.scope.capabilities] },
+                })),
+              }),
+              { mode: 0o600, flag: "wx" },
+            );
+            yield* fs.chmod(temporaryPath, 0o600);
+            yield* fs.rename(temporaryPath, filePath);
+          }),
+        ).pipe(Effect.orDie);
+
+  const loaded =
+    filePath === undefined
+      ? []
+      : yield* fs.readFileString(filePath).pipe(
+          Effect.flatMap(decodePersistedRegistry),
+          Effect.map((data) => data.records),
+          Effect.catch(() =>
+            Effect.logWarning("MCP session registry could not be loaded; starting empty").pipe(
+              Effect.as([]),
+            ),
+          ),
+        );
+  const timestamp = yield* currentTimeMillis;
+  const records = new Map<string, CredentialRecord>();
+  for (const record of loaded) {
+    if (
+      record.scope.environmentId !== environmentId ||
+      !Number.isFinite(record.expiresAt) ||
+      record.expiresAt < timestamp ||
+      !/^[a-f0-9]{64}$/.test(record.tokenHash)
+    )
+      continue;
+    records.set(record.tokenHash, {
+      tokenHash: record.tokenHash,
+      expiresAt: record.expiresAt,
+      scope: {
+        ...record.scope,
+        environmentId,
+        thread: {
+          ...record.scope.thread,
+          threadId: ThreadId.make(record.scope.thread.threadId),
+          providerInstanceId: ProviderInstanceId.make(record.scope.thread.providerInstanceId),
+        },
+        client: undefined,
+        capabilities: new Set(record.scope.capabilities),
+      },
+    });
+  }
+  // Prune on disk too, so a later clock adjustment cannot revive an expired credential.
+  if (loaded.length !== records.size) {
+    yield* persist(records).pipe(
+      Effect.catchDefect(() =>
+        Effect.logWarning("MCP session registry could not persist startup pruning"),
+      ),
+    );
+  }
+  const state = yield* SynchronizedRef.make<RegistryState>({ records });
+  const save = (records: ReadonlyMap<string, CredentialRecord>) =>
+    persist(records).pipe(Effect.as({ records }));
+
   const endpoint = NetAddress.isInetAddress(httpServer.address)
     ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
     : "http://127.0.0.1/mcp";
@@ -96,11 +211,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
   const pruneDead = (records: ReadonlyMap<string, CredentialRecord>, timestamp: number) => {
-    const next = new Map(
-      Array.from(records).filter(
-        ([, record]) => timestamp - record.lastAliveAt <= livenessWindowMs,
-      ),
-    );
+    const next = new Map(Array.from(records).filter(([, record]) => timestamp <= record.expiresAt));
     return next.size === records.size ? records : next;
   };
 
@@ -128,11 +239,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ]),
         issuedAt,
       };
-      yield* SynchronizedRef.update(state, ({ records }) => {
+      yield* SynchronizedRef.updateEffect(state, ({ records }) => {
         const next = new Map(pruneDead(records, issuedAt));
-        next.set(tokenHash, { tokenHash, scope, lastAliveAt: issuedAt });
-        return { records: next };
-      });
+        next.set(tokenHash, { tokenHash, scope, expiresAt: issuedAt + livenessWindowMs });
+        return save(next);
+      }).pipe(Effect.uninterruptible);
       return {
         config: {
           environmentId,
@@ -153,37 +264,40 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       if (rawToken.length === 0) return undefined;
       const tokenHash = yield* hashToken(rawToken);
       const timestamp = yield* currentTimeMillis;
-      return yield* SynchronizedRef.modify(state, ({ records }) => {
+      return yield* SynchronizedRef.modifyEffect(state, ({ records }) => {
         const current = pruneDead(records, timestamp);
         const record = current.get(tokenHash);
-        if (!record) return [undefined, { records: current }] as const;
+        if (!record)
+          return (current === records ? Effect.succeed({ records }) : save(current)).pipe(
+            Effect.map((state) => [undefined, state] as const),
+          );
         const next = new Map(current);
-        next.set(tokenHash, { ...record, lastAliveAt: timestamp });
-        return [record.scope, { records: next }] as const;
-      });
+        next.set(tokenHash, { ...record, expiresAt: timestamp + livenessWindowMs });
+        return save(next).pipe(Effect.map((state) => [record.scope, state] as const));
+      }).pipe(Effect.uninterruptible);
     },
   );
 
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
     function* (threadId) {
       const timestamp = yield* currentTimeMillis;
-      yield* SynchronizedRef.update(state, ({ records }) => {
+      yield* SynchronizedRef.updateEffect(state, ({ records }) => {
         const current = pruneDead(records, timestamp);
         const next = new Map(current);
         for (const [tokenHash, record] of current) {
           if (record.scope.thread.threadId === threadId) {
-            next.set(tokenHash, { ...record, lastAliveAt: timestamp });
+            next.set(tokenHash, { ...record, expiresAt: timestamp + livenessWindowMs });
           }
         }
-        return { records: next };
-      });
+        return save(next);
+      }).pipe(Effect.uninterruptible);
     },
   );
 
   const revokeWhere = (predicate: (record: CredentialRecord) => boolean) =>
-    SynchronizedRef.update(state, ({ records }) => ({
-      records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
-    }));
+    SynchronizedRef.updateEffect(state, ({ records }) =>
+      save(new Map(Array.from(records).filter(([, record]) => !predicate(record)))),
+    ).pipe(Effect.uninterruptible);
 
   return McpSessionRegistry.of({
     issue,
@@ -197,14 +311,17 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     revokeThread: Effect.fn("McpSessionRegistry.revokeThread")(function* (threadId) {
       yield* revokeWhere((record) => record.scope.thread.threadId === threadId);
     }),
-    revokeAll: SynchronizedRef.set(state, { records: new Map() }),
+    revokeAll: revokeWhere(() => true),
   });
 });
 
 let activeMcpSessionRegistry: McpSessionRegistryShape | undefined;
 
 const make = Effect.acquireRelease(
-  makeWithOptions().pipe(
+  Effect.gen(function* () {
+    const { secretsDir } = yield* ServerConfig.ServerConfig;
+    return yield* makeWithOptions({ secretsDir });
+  }).pipe(
     Effect.tap((registry) =>
       Effect.sync(() => {
         activeMcpSessionRegistry = registry;
