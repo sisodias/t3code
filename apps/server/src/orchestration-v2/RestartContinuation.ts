@@ -13,13 +13,17 @@ import * as Effect from "effect/Effect";
 import type { ProjectionRuntimeRecoveryState } from "./ProjectionStore.ts";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { isNativeMaintenanceCommand } from "./Orchestrator.ts";
+import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
+  awaitingProviderThreadId,
   cancelledRosterTaskWork,
   cancelledTurnItemWork,
   isAwaitedWork,
+  isRestartContinuationSource,
+  cancelledBeforeStart,
   isRestartNoteSource,
+  neverStarted,
   restartCancelledBackgroundWorkNote,
   restartContinuationNote,
 } from "./RestartBackgroundNote.ts";
@@ -76,19 +80,6 @@ function restartContinuationBlocked(
   );
 }
 
-/** siso: whether the thread is put away, so a restart must not wake it. */
-function restartWakeBlocked(
-  thread: ProjectionRuntimeRecoveryState["thread"],
-  now: DateTime.Utc,
-): boolean {
-  return (
-    thread.archivedAt !== null ||
-    thread.deletedAt !== null ||
-    thread.settledOverride === "settled" ||
-    (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
-  );
-}
-
 /**
  * App-owned delegations are not counted: their own threads continue and report
  * back.
@@ -103,10 +94,11 @@ function hasOpenAwaitedWork(
     if (item.type === "subagent" && item.origin === "app_owned" && item.childThreadId !== null)
       return false;
     const work = cancelledTurnItemWork(item);
-    const providerThreadId =
-      item.providerThreadId ??
-      projection.runs.find((run) => run.id === item.runId)?.providerThreadId;
-    return work !== undefined && isAwaitedWork(work) && providerThreadId === providerThread.id;
+    return (
+      work !== undefined &&
+      isAwaitedWork(work) &&
+      awaitingProviderThreadId(item, projection.runs) === providerThread.id
+    );
   });
   return (
     openItem ||
@@ -136,7 +128,9 @@ export function restartContinuationRun(
 ): OrchestrationV2Run | undefined {
   const run = projection.runs.reduce<OrchestrationV2Run | undefined>(
     (latest, candidate) =>
-      candidate.status !== "queued" && (!latest || runRanAfter(candidate, latest))
+      candidate.status !== "queued" &&
+      !neverStarted(candidate) &&
+      (!latest || runRanAfter(candidate, latest))
         ? candidate
         : latest,
     undefined,
@@ -210,21 +204,24 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       return;
     if (projection.messages.some((message) => message.id === messageId)) return;
     const source = projection.runs.find((run) => run.id === input.sourceRunId);
-    if (!source) return;
-    // siso: a settled turn whose background work died with the restart is woken
-    // with the note alone (recovery offers it only when nothing else resumes the
-    // thread); only the thread being put away stops it.
-    const wakesSettled = isRestartNoteSource(source, projection.providerTurns);
     if (
-      wakesSettled
-        ? restartWakeBlocked(projection.thread, yield* DateTime.now)
-        : source.status !== "cancelled" ||
-          restartContinuationBlocked(projection, source, yield* DateTime.now, false)
+      !source ||
+      !isRestartContinuationSource(source, projection.providerTurns) ||
+      restartContinuationBlocked(
+        projection,
+        source,
+        yield* DateTime.now,
+        isRestartNoteSource(source, projection.providerTurns),
+      )
     )
       return;
     if (
       projection.runs.some(
-        (run) => run.id !== source.id && run.status !== "queued" && runRanAfter(run, source),
+        (run) =>
+          run.id !== source.id &&
+          run.status !== "queued" &&
+          !cancelledBeforeStart(run) &&
+          runRanAfter(run, source),
       )
     )
       return;
