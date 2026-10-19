@@ -7,14 +7,63 @@ import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+
+import { isNativeMaintenanceCommand } from "../orchestration-v2/Orchestrator.ts";
+import { queuedRunsInDeliveryOrder } from "../orchestration-v2/QueuedRunOrder.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
 /** SISO: a seat compacts itself (the `self-compact` skill, run inside a SISO Code thread).
-    POST { session, resume? } from the seat's own shell: `session` is its `CLAUDE_CODE_SESSION_ID`, which T3 uses as
+    POST { session, resume?, key? } from the seat's own shell: `session` is its `CLAUDE_CODE_SESSION_ID`, which T3 uses as
     the Claude thread's native id. Queues `/compact` behind the seat's current turn, the same native turn the
     composer's Compact button sends, then `resume` as the next turn. Only from this machine (loopback), and only for
-    a session id a thread already holds, so nothing compacts unless the seat itself asked. */
+    a session id a thread already holds, so nothing compacts unless the seat itself asked.
+    A busy server can answer after the caller gave up, and each retry used to queue another /compact; five of them
+    blocked Agent Zero's thread for an hour. So `key` names the request (a retry reuses it), and a thread that
+    already has a /compact queued gets no second one. */
 export const SISO_COMPACT_PATH = "/api/siso/compact";
+
+/** Queues `/compact`, then `resume`, under ids derived from `key`, unless that key already ran or the thread
+    already has a /compact waiting. */
+export const armSelfCompact = Effect.fn("siso.armSelfCompact")(function* (input: {
+  readonly projectId: ProjectId;
+  readonly threadId: ThreadId;
+  readonly key: string;
+  readonly resume: string;
+}) {
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const alreadyQueued =
+    (yield* threads.hasReceipt(CommandId.make(`siso-compact:${input.key}`))) ||
+    (yield* threads.getThreadRecords(input.threadId, ["runs", "messages"]).pipe(
+      Effect.map((projection) =>
+        queuedRunsInDeliveryOrder(projection).some((run) => {
+          const message = projection.messages.find((entry) => entry.id === run.userMessageId);
+          return (
+            message !== undefined &&
+            isNativeMaintenanceCommand(message) &&
+            message.text.trim().toLowerCase() === "/compact"
+          );
+        }),
+      ),
+      Effect.orElseSucceed(() => false),
+    ));
+  if (alreadyQueued) return { alreadyQueued: true };
+  const queue = (suffix: string, text: string) =>
+    threads.sendToThread({
+      projectId: input.projectId,
+      commandId: CommandId.make(`siso-compact:${input.key}${suffix}`),
+      threadId: input.threadId,
+      messageId: MessageId.make(`siso-compact:${input.key}${suffix}`),
+      text,
+      attachments: [],
+      mode: "queue",
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+  yield* queue("", "/compact");
+  if (input.resume) yield* queue(":resume", input.resume).pipe(Effect.ignore);
+  return { alreadyQueued: false };
+});
 
 const reply = (status: number, body: unknown) =>
   HttpServerResponse.text(JSON.stringify(body), { status, contentType: "application/json" });
@@ -32,11 +81,16 @@ export const layerSisoCompactRoute = HttpRouter.add(
     const body = (yield* request.json.pipe(Effect.orElseSucceed(() => null))) as {
       session?: unknown;
       resume?: unknown;
+      key?: unknown;
     } | null;
     const session = typeof body?.session === "string" ? body.session.trim() : "";
     if (!/^[0-9a-f-]{36}$/i.test(session))
       return reply(400, { error: "session is a Claude session id." });
     const resume = typeof body?.resume === "string" ? body.resume.trim().slice(0, 4000) : "";
+    const key =
+      typeof body?.key === "string" && /^[\w:-]{8,80}$/.test(body.key)
+        ? body.key
+        : NodeCrypto.randomUUID();
 
     const sql = yield* SqlClient.SqlClient;
     const rows = yield* sql<{ threadId: string; projectId: string }>`
@@ -46,26 +100,20 @@ export const layerSisoCompactRoute = HttpRouter.add(
       WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ${session}
         AND t.archived_at IS NULL AND t.deleted_at IS NULL
       LIMIT 1
-    `.pipe(Effect.orElseSucceed(() => []));
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.orElseSucceed(() => []),
+    );
     const target = rows[0];
     if (!target) return reply(404, { error: "No thread holds that session." });
 
-    const threads = yield* ThreadManagementService.ThreadManagementService;
-    const queue = (text: string) =>
-      threads.sendToThread({
-        projectId: ProjectId.make(target.projectId),
-        commandId: CommandId.make(`siso-compact:${NodeCrypto.randomUUID()}`),
-        threadId: ThreadId.make(target.threadId),
-        messageId: MessageId.make(`siso-compact:${NodeCrypto.randomUUID()}`),
-        text,
-        attachments: [],
-        mode: "queue",
-        createdBy: "agent",
-        creationSource: "mcp",
-      });
-    const compacted = yield* queue("/compact").pipe(Effect.result);
-    if (compacted._tag === "Failure") return reply(409, { error: String(compacted.failure) });
-    if (resume) yield* queue(resume).pipe(Effect.ignore);
-    return reply(200, { ok: true, threadId: target.threadId });
+    const armed = yield* armSelfCompact({
+      projectId: ProjectId.make(target.projectId),
+      threadId: ThreadId.make(target.threadId),
+      key,
+      resume,
+    }).pipe(Effect.result);
+    if (armed._tag === "Failure") return reply(409, { error: String(armed.failure) });
+    return reply(200, { ok: true, threadId: target.threadId, ...armed.success });
   }),
 );
