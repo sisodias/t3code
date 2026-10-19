@@ -81,7 +81,8 @@ export const finishedCompactsOnReadSeats = Effect.fn("siso.idleCompact.finished"
     SELECT r.thread_id, r.completed_at
     FROM orchestration_v2_projection_runs r
     JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
-    WHERE json_extract(r.payload_json, '$.userMessageId') LIKE ${`${MESSAGE_PREFIX}%:read`}
+    WHERE substr(json_extract(r.payload_json, '$.userMessageId'), 1, 26) = ${MESSAGE_PREFIX}
+      AND json_extract(r.payload_json, '$.userMessageId') LIKE ${`${MESSAGE_PREFIX}%:read`}
       AND r.completed_at IS NOT NULL
       AND r.requested_at = (SELECT MAX(x.requested_at) FROM orchestration_v2_projection_runs x WHERE x.thread_id = r.thread_id)
       AND COALESCE(json_extract(t.payload_json, '$.lastVisitedAt'), '') < r.completed_at
