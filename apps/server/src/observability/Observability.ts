@@ -17,6 +17,15 @@ import * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.t
 import * as ServerLogger from "../serverLogger.ts";
 import * as BrowserTraceCollector from "./BrowserTraceCollector.ts";
 
+// Off unless T3CODE_TRACE_FILE_ENABLED=true: the local trace file appended ~157 MB an hour. Browser spans
+// then go nowhere; OTLP export, when configured, is independent of this file.
+const discardingTraceSink = (filePath: string): SharedObservability.TraceSink => ({
+  filePath,
+  push: () => {},
+  flush: Effect.void,
+  close: () => Effect.void,
+});
+
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
@@ -40,6 +49,21 @@ export const layer = Layer.unwrap(
 
     const layerTracer = Layer.unwrap(
       Effect.gen(function* () {
+        const delegate =
+          config.otlpTracesUrl === undefined
+            ? undefined
+            : yield* OtlpTracer.make({
+                url: config.otlpTracesUrl,
+                exportInterval: `${traces.exportIntervalMs} millis`,
+                headers: traces.headers,
+                resource,
+              });
+        if (!config.traceFileEnabled) {
+          return Layer.mergeAll(
+            delegate === undefined ? Layer.empty : Layer.succeed(Tracer.Tracer, delegate),
+            BrowserTraceCollector.layer(discardingTraceSink(config.serverTracePath)),
+          );
+        }
         const sink = yield* makeTraceSink({
           filePath: config.serverTracePath,
           maxBytes: config.traceMaxBytes,
@@ -54,16 +78,6 @@ export const layer = Layer.unwrap(
               durationMs: stats.durationMs,
             }),
         });
-        const delegate =
-          config.otlpTracesUrl === undefined
-            ? undefined
-            : yield* OtlpTracer.make({
-                url: config.otlpTracesUrl,
-                exportInterval: `${traces.exportIntervalMs} millis`,
-                headers: traces.headers,
-                resource,
-              });
-
         const tracer = yield* makeLocalFileTracer({
           filePath: config.serverTracePath,
           maxBytes: config.traceMaxBytes,

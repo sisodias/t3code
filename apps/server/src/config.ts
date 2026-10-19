@@ -52,6 +52,7 @@ export class ServerConfig extends Context.Service<
     readonly logLevel: LogLevel.LogLevel;
     readonly traceMinLevel: LogLevel.LogLevel;
     readonly traceTimingEnabled: boolean;
+    readonly traceFileEnabled: boolean;
     readonly traceBatchWindowMs: number;
     readonly traceMaxBytes: number;
     readonly traceMaxFiles: number;
@@ -195,6 +196,7 @@ const makeTest = Effect.fn("ServerConfig.makeTest")(function* (
     logLevel: "Error",
     traceMinLevel: "Info",
     traceTimingEnabled: true,
+    traceFileEnabled: false,
     traceBatchWindowMs: 200,
     traceMaxBytes: 10 * 1024 * 1024,
     traceMaxFiles: 10,

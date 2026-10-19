@@ -817,6 +817,40 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
     }),
   );
 
+  it.effect("applies the default 200 MB cap to provider logs, oldest first", () =>
+    Effect.gen(function* () {
+      const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));
+      const basePath = NodePath.join(tempDir, "events.log");
+      const oldestPath = ownedLogPath(basePath, "oldest");
+      const middlePath = ownedLogPath(basePath, "middle");
+      const newestPath = ownedLogPath(basePath, "newest");
+
+      try {
+        yield* TestClock.setTime(1_800_000_000_000);
+        const now = yield* Clock.currentTimeMillis;
+        // Sparse files: 270 MiB of apparent size with almost no disk use.
+        for (const [filePath, ageMs] of [
+          [oldestPath, 3_000_000],
+          [middlePath, 2_000_000],
+          [newestPath, 1_000_000],
+        ] as const) {
+          NodeFS.writeFileSync(filePath, "");
+          NodeFS.truncateSync(filePath, 90 * 1024 * 1024);
+          NodeFS.utimesSync(filePath, (now - ageMs) / 1_000, (now - ageMs) / 1_000);
+        }
+
+        const store = yield* makeEventNdjsonLogStore(basePath);
+        yield* store.close();
+
+        assert.equal(NodeFS.existsSync(oldestPath), false);
+        assert.equal(NodeFS.existsSync(middlePath), true);
+        assert.equal(NodeFS.existsSync(newestPath), true);
+      } finally {
+        NodeFS.rmSync(tempDir, { recursive: true, force: true });
+      }
+    }),
+  );
+
   it.effect("does not prune an active thread sink during an unrelated flush", () =>
     Effect.gen(function* () {
       const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));

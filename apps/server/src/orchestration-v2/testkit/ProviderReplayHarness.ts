@@ -107,6 +107,7 @@ export function makeReplayServerConfig(
       logLevel: "Error",
       traceMinLevel: "Info",
       traceTimingEnabled: true,
+      traceFileEnabled: false,
       traceBatchWindowMs: 200,
       traceMaxBytes: 10 * 1024 * 1024,
       traceMaxFiles: 10,
