@@ -1,5 +1,12 @@
 # SISO Code: where work stands
 
+## 20 Oct (db-stall): event-loop stalls from a 7.1 GB statev2.sqlite
+
+- Bytes (dbstat on a copy): orchestration_events 3538 MB (turn-item.updated 421k rows 1412 MB, node.updated 334 MB, provider-turn.updated 143 MB); projection_turn_items 1419 MB; projection_nodes 458 MB; the event indexes ~720 MB. 1775 archived threads hold 1411 MB of events, mcp: seat threads ~50-86 MB each.
+- Why compaction reclaims nothing: auto_vacuum=NONE so incremental_vacuum is a no-op, and turn-item.updated events are kept by design (replay assigns positions on first write).
+- Change: Sqlite.ts sets cache_size=256 MB and mmap_size=2 GB (default 2 MB cache vs a 7 GB file made every cold read a synchronous main-thread pread, 12-26 s under load 30).
+- One-time step left (offline, server stopped): `t3 doctor --base-dir ~/.local/state/siso-code` compact = compaction + VACUUM into auto_vacuum=INCREMENTAL. Needs ~7.5 GB free, expect 10-25 min (a .backup copy took 45 s), the server must be down. Retention of archived-thread turn-item events is NOT done yet.
+
 Owner: AGENT-BASE seat (on the Mac mini from 17 Oct). Plan: `siso/PLAN.md`; what comes over from Agent Base: `siso/PORT-MAP.md`.
 
 ## 17 Oct, 22:30 +07 (AGENT-BASE): Shaan's UI asks live; /mcp takes session bearers; seat moves to the mini

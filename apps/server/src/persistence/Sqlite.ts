@@ -17,6 +17,13 @@ const layerSetup = Layer.effectDiscard(
     // CLI and server write from separate processes; wait rather than fail with SQLITE_BUSY.
     yield* sql`PRAGMA busy_timeout = 5000;`;
     yield* sql`PRAGMA foreign_keys = ON;`;
+    // node:sqlite reads on the main thread, and the 2 MB default page cache
+    // misses constantly against a multi-GB file, so every cold read stalls the
+    // event loop (observed: 12-26 s stalls on a 7 GB database). A 256 MB cache
+    // and 16 GB of memory-mapped reads keep hot pages resident and cut read syscalls.
+    yield* sql`PRAGMA cache_size = -262144;`;
+    yield* sql`PRAGMA mmap_size = 17179869184;`;
+    yield* sql`PRAGMA temp_store = MEMORY;`;
     // Only an empty file can switch modes here; an existing database needs the
     // offline VACUUM that `t3 doctor` runs, which rebuilds it with pointer maps.
     const tables = yield* sql<{
