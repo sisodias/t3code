@@ -38,7 +38,10 @@ import {
 } from "./routes.ts";
 
 const RETRY_BASE_DELAY_MS = 1_000;
-const RETRY_MAX_DELAY_MS = 300_000;
+// A 5-minute ceiling left a client showing "not connecting" for minutes after
+// its server came back (a restart, a laptop waking), until someone refreshed.
+// One attempt every 15-30 s costs a descriptor fetch.
+const RETRY_MAX_DELAY_MS = 30_000;
 // A cold server with a large database can take longer than 15 seconds to
 // answer, and that is not a reason to drop a working connection.
 const CONNECTION_ESTABLISHMENT_TIMEOUT = "15 seconds";
