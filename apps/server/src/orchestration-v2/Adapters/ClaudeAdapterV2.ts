@@ -121,6 +121,14 @@ import {
   type CompiledClaudeModelSelection,
 } from "../../claudeModelOptions.ts";
 import * as ServerConfig from "../../config.ts";
+import {
+  endLeftoverChildren,
+  forgetChild,
+  hostProcessOps,
+  ledgerDir,
+  recordChild,
+  sessionOfArgs,
+} from "../../siso/providerChildren.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import {
@@ -280,21 +288,28 @@ const WORKFLOW_MEMBER_TRANSCRIPT_FLUSH_MS = 500;
  * reads (#3089). Those stay in the CLI's group, so the rest of the group gets SIGKILL once the
  * CLI exits for any reason.
  */
-function spawnClaudeProcessGroup(options: ClaudeSpawnOptions): ClaudeSpawnedProcess {
-  const child = NodeChildProcess.spawn(options.command, options.args, {
-    cwd: options.cwd,
-    env: options.env,
-    signal: options.signal,
-    stdio: ["pipe", "pipe", "ignore"],
-    detached: true,
-  });
-  child.once("exit", () => {
-    try {
-      signalProcessGroup(child.pid ?? 0, "SIGKILL");
-    } catch {}
-  });
-  return child;
-}
+// siso: `ledger` keeps a pid file per live CLI so the next server can end one this server left (siso/providerChildren.ts).
+const spawnClaudeProcessGroup =
+  (ledger: string | undefined) =>
+  (options: ClaudeSpawnOptions): ClaudeSpawnedProcess => {
+    const child = NodeChildProcess.spawn(options.command, options.args, {
+      cwd: options.cwd,
+      env: options.env,
+      signal: options.signal,
+      stdio: ["pipe", "pipe", "ignore"],
+      detached: true,
+    });
+    const session = sessionOfArgs(options.args);
+    if (ledger !== undefined && child.pid !== undefined && session !== undefined)
+      recordChild(ledger, { pid: child.pid, session });
+    child.once("exit", () => {
+      if (ledger !== undefined && child.pid !== undefined) forgetChild(ledger, child.pid);
+      try {
+        signalProcessGroup(child.pid ?? 0, "SIGKILL");
+      } catch {}
+    });
+    return child;
+  };
 
 export const ClaudeProviderCapabilitiesV2 = {
   sessions: {
@@ -744,7 +759,7 @@ export function makeClaudeAgentSdkProtocolLogger(input: {
 export const layerQueryRunner: Layer.Layer<
   ClaudeAgentSdkQueryRunner,
   never,
-  Crypto.Crypto | ProviderEventLoggers.ProviderEventLoggers
+  Crypto.Crypto | ProviderEventLoggers.ProviderEventLoggers | ServerConfig.ServerConfig
 > = Layer.effect(
   ClaudeAgentSdkQueryRunner,
   Effect.gen(function* () {
@@ -752,6 +767,11 @@ export const layerQueryRunner: Layer.Layer<
     const { native: nativeEventLogger } = yield* ProviderEventLoggers.ProviderEventLoggers;
     const agentScope = yield* AgentScope;
     const platform = yield* HostProcess.Platform;
+    // siso: before this runner can open or resume any session, end the CLIs a previous server left holding theirs.
+    const { stateDir } = yield* ServerConfig.ServerConfig;
+    const ledger = platform === "win32" ? undefined : ledgerDir(stateDir);
+    if (ledger !== undefined) yield* endLeftoverChildren(ledger, hostProcessOps);
+    const spawnRecorded = platform === "win32" ? undefined : spawnClaudeProcessGroup(ledger);
 
     return ClaudeAgentSdkQueryRunner.of({
       allocateSessionId: crypto
@@ -803,9 +823,7 @@ export const layerQueryRunner: Layer.Layer<
                 executableArgs: [...launch.args, ...(queryOptions.executableArgs ?? [])],
               };
         // Windows has no process groups, so there the SDK spawns the CLI itself.
-        const spawnClaudeCodeProcess =
-          options.spawnClaudeCodeProcess ??
-          (platform === "win32" ? undefined : spawnClaudeProcessGroup);
+        const spawnClaudeCodeProcess = options.spawnClaudeCodeProcess ?? spawnRecorded;
         const queryRuntime = yield* Effect.uninterruptibleMask((restore) =>
           Effect.try({
             try: () =>

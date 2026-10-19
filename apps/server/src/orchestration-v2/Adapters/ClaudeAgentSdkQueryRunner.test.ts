@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import { vi } from "vite-plus/test";
 
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
+import * as ServerConfig from "../../config.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLAUDE_AGENT_SDK_QUERY_PROTOCOL,
@@ -79,6 +80,7 @@ it.effect("logs successful task stops for replay and omits failed stops", () =>
               canonical: undefined,
             }),
           ),
+          Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-runner-" })),
         ),
       ),
     );
@@ -92,6 +94,7 @@ const realQueryRunner = layerQueryRunner.pipe(
       canonical: undefined,
     }),
   ),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-claude-runner-" })),
   Layer.provide(NodeServices.layer),
 );
 
