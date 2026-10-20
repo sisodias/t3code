@@ -51,6 +51,7 @@ type ChildProcessTerminationHandle = Pick<
 
 export const makeTerminationError = (
   handle: ChildProcessTerminationHandle,
+  stderrTail: () => string = () => "",
 ): Effect.Effect<CodexError.CodexAppServerError> =>
   Effect.match(handle.exitCode, {
     onFailure: (cause) =>
@@ -59,5 +60,12 @@ export const makeTerminationError = (
         pid: handle.pid,
         cause,
       }),
-    onSuccess: (code) => new CodexError.CodexAppServerProcessExitedError({ code, pid: handle.pid }),
+    onSuccess: (code) => {
+      const stderr = stderrTail().trim();
+      return new CodexError.CodexAppServerProcessExitedError({
+        code,
+        pid: handle.pid,
+        ...(stderr.length > 0 ? { stderr } : {}),
+      });
+    },
   });

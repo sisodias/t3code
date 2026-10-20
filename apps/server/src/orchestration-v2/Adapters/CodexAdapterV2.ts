@@ -1747,6 +1747,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         });
         // SISO: a resume racing native unload waits for the close receipt once.
         const retryAfterThreadClose = yield* makeCodexThreadCloseRetry(client);
+        // SISO: the shared app server can exit while T3 still holds it (20 Oct, laptop: it exited 0 at
+        // 19:02 and every Codex turn failed on the dead process until restart). Record it so the session
+        // manager opens a fresh one, and log Codex's own last words.
+        const processExited = yield* Ref.make(false);
+        yield* client.termination.pipe(
+          Effect.tap((error) =>
+            Effect.logWarning("orchestration-v2.codex.app-server-exited", {
+              providerSessionId: input.providerSessionId,
+              error: error.message,
+            }),
+          ),
+          Effect.andThen(Ref.set(processExited, true)),
+          Effect.forkIn(scope),
+        );
         const additionalContextByThread = yield* Ref.make(
           new Map<
             string,
@@ -6559,6 +6573,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           providerSessionId: input.providerSessionId,
           providerSession: session,
           events: Stream.fromEffectRepeat(Queue.take(events)),
+          exited: Ref.get(processExited),
           canReuseContextUsage: canReuseCodexContextUsage,
           // Known gap: a subagent that Codex resumes later reads as completed
           // (not pending) between turns, so idle release can win the race

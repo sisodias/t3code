@@ -2284,6 +2284,16 @@ export const layerWithOptions = (
                   });
                 }
               }
+              // siso: a session whose provider process has exited can never answer again; its busy turns
+              // are already lost. Replace it so this turn starts on a live process.
+              const exitedLive = (yield* Ref.get(sessions)).get(key);
+              if (exitedLive?.runtime.exited !== undefined && (yield* exitedLive.runtime.exited)) {
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "runtime_error",
+                  detail: "Provider process exited.",
+                });
+              }
               const existing = (yield* Ref.get(sessions)).get(key);
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);

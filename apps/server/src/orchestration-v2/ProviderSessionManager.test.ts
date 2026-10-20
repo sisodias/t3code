@@ -338,6 +338,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly beforeUnload?: Effect.Effect<void>;
     readonly spawnBeforeOpen?: boolean;
     readonly scopeCloseReached?: Deferred.Deferred<void>;
+    readonly exited?: Effect.Effect<boolean>;
   } = {},
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -413,6 +414,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
                 }),
               )
             : Stream.fromQueue(events),
+          ...(options.exited === undefined ? {} : { exited: options.exited }),
           ...(options.backgroundTasksEndWithProcess === false
             ? {}
             : { backgroundTasksEndWithProcess: true as const }),
@@ -1016,6 +1018,61 @@ it.effect("ProviderSessionManagerV2 reopens an idle session after its instance i
                 return ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
                   get: () => Ref.get(rebuilt).pipe(Effect.map((r) => (r ? after : before))),
                   list: () => Effect.succeed([before.instanceId]),
+                });
+              }),
+            ),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("ProviderSessionManagerV2 replaces a session whose provider process exited", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const exited = yield* Ref.make(false);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-exited-process");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+
+      yield* open;
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 1);
+
+      yield* Ref.set(exited, true);
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+
+      yield* Ref.set(exited, false);
+      yield* open;
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+    });
+
+    yield* effect.pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60_000,
+          adapterRegistry: (state) =>
+            Layer.effect(
+              ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+              Effect.gen(function* () {
+                const adapter = yield* makeProviderAdapter(state, { exited: Ref.get(exited) });
+                return ProviderAdapterRegistry.ProviderAdapterRegistryV2.of({
+                  get: () => Effect.succeed(adapter),
+                  list: () => Effect.succeed([adapter.instanceId]),
                 });
               }),
             ),
