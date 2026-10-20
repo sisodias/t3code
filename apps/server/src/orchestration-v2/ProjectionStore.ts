@@ -1247,7 +1247,19 @@ function booleanInt(value: boolean): 0 | 1 {
 const decodeRows =
   <A, E>(decode: (json: string) => Effect.Effect<A, E>, threadId: ThreadId) =>
   (rows: ReadonlyArray<PayloadRow>): Effect.Effect<Array<A>, ProjectionStoreReadError> =>
-    Effect.forEach(rows, (row) => decode(row.payload_json)).pipe(
+    Effect.gen(function* () {
+      const decoded: Array<A> = [];
+      let deadline = performance.now() + 8;
+      for (const row of rows) {
+        decoded.push(yield* decode(row.payload_json));
+        // A schema decode can do substantial synchronous work between Effect yields.
+        if (performance.now() >= deadline) {
+          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+          deadline = performance.now() + 8;
+        }
+      }
+      return decoded;
+    }).pipe(
       Effect.mapError(
         (cause) =>
           new ProjectionStoreReadError({
@@ -5559,7 +5571,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             };
           }),
         )
-        .pipe(Effect.mapError(controlReadError(threadId)));
+        .pipe(NodeSqliteClient.readOnly, Effect.mapError(controlReadError(threadId)));
 
     const getTimelinePage: ProjectionStoreV2Shape["getTimelinePage"] = (threadId, options) =>
       sql
@@ -5618,6 +5630,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           }),
         )
         .pipe(
+          NodeSqliteClient.readOnly,
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
               ? cause
@@ -6126,7 +6139,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             );
           }),
         )
-        .pipe(NodeSqliteClient.readOnly, Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })));
+        .pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError((cause) => new ProjectionStoreSetupError({ cause })),
+        );
 
     const getThreadsWithPullRequests: ProjectionStoreV2Shape["getThreadsWithPullRequests"] =
       Effect.fn("ProjectionStore.getThreadsWithPullRequests")(
@@ -6410,15 +6426,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       });
       const { providerThreadsByThreadId, pendingTurnItemsByThreadId } =
         yield* pendingBackgroundDataByThreadId({ providerThreadRows, pendingTurnItemRows });
-      const states = yield* Effect.forEach(threadRows, (row) =>
-        shellThreadStateFromRow({
-          row,
-          runOrdinalsByThreadId,
-          itemCountsByThreadId,
-          providerThreadsByThreadId,
-          pendingTurnItemsByThreadId,
-        }),
-      );
+      const states: Array<ShellThreadState> = [];
+      let deadline = performance.now() + 8;
+      for (const row of threadRows) {
+        states.push(
+          yield* shellThreadStateFromRow({
+            row,
+            runOrdinalsByThreadId,
+            itemCountsByThreadId,
+            providerThreadsByThreadId,
+            pendingTurnItemsByThreadId,
+          }),
+        );
+        if (performance.now() >= deadline) {
+          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+          deadline = performance.now() + 8;
+        }
+      }
       const statesByThreadId = new Map(states.map((state) => [state.thread.id, state]));
 
       const shells = states
@@ -6528,7 +6552,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             });
           }),
         )
-        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+        .pipe(
+          NodeSqliteClient.readOnly,
+          Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+        );
 
     return {
       apply,
