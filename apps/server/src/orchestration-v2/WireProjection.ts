@@ -106,6 +106,8 @@ export function projectTurnItemForWire(item: OrchestrationV2TurnItem): Orchestra
           toolOutputIndicatesFailure(output.slice(0, MAX_DETAIL_STRING_BYTES)));
       return {
         ...projected,
+        // A generated script can be as large as its output; fetch longer input on demand.
+        input: truncateDetail(item.input) ?? "",
         ...(failed ? { outputIndicatesFailure: true } : {}),
         ...(output?.trim() ? { outputOmitted: true } : {}),
       };

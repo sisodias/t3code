@@ -265,6 +265,27 @@ describe("orchestration V2 wire projection", () => {
     },
   );
 
+  it("bounds command scripts in snapshots and live events without changing stored input", () => {
+    const input = "a".repeat(32_767) + "😀" + "x".repeat(1_048_576);
+    const item = { ...base, type: "command_execution" as const, input, output: "done" };
+    const projected = projectTurnItemForWire(item);
+    expect(projected).toMatchObject({
+      input: "a".repeat(32_767) + "\n… output truncated for transport",
+      outputOmitted: true,
+    });
+    expect(decodeTurnItem(projected)).toMatchObject({ type: "command_execution" });
+    const event = projectDomainEventForWire({
+      id: EventId.make("event:bounded-command-input"),
+      type: "turn-item.updated",
+      threadId: base.threadId,
+      occurredAt: base.updatedAt,
+      payload: item,
+    });
+    expect(Buffer.byteLength(JSON.stringify(event), "utf8")).toBeLessThan(34_000);
+    expect(projectTurnItemForDetail(item).type).toBe("command_execution");
+    expect(item.input).toBe(input);
+  });
+
   it.each([
     ["echo ok", "echo ok"],
     ["a".repeat(262_143) + "😀", "a".repeat(262_143) + "\n… output truncated for transport"],

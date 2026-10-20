@@ -244,4 +244,24 @@ describe("thread transport payload budget", () => {
     expect(sourceItem).toHaveProperty("output", { content: "small raw result" });
     expect(projectedEvent.payload).not.toHaveProperty("output");
   });
+  it("keeps a generated command script within bounded snapshot and live frame budgets", () => {
+    const projection = makeProjection();
+    const last = projection.turnItems.at(-1)!;
+    if (last.type !== "command_execution") throw new Error("Expected a command fixture");
+    const item = { ...last, type: "command_execution" as const, input: "x".repeat(2_097_152) };
+    const withScript = {
+      ...projection,
+      turnItems: [...projection.turnItems.slice(0, -1), item],
+      visibleTurnItems: projection.visibleTurnItems.map((row) =>
+        row.sourceItemId === item.id ? { ...row, item } : row,
+      ),
+    };
+    const snapshot = buildBoundedThreadStreamSnapshot({
+      snapshotSequence: SNAPSHOT_SEQUENCE,
+      projection: withScript,
+    });
+    expect(encodedThreadStreamChunkBytes(snapshot)).toBeLessThanOrEqual(262_144);
+    expect(encodedBytes(projectDomainEventForWire(makeTurnItemEvent(item)))).toBeLessThan(34_000);
+    expect(item.input.length).toBe(2_097_152);
+  });
 });
