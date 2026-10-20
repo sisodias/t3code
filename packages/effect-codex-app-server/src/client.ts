@@ -43,6 +43,7 @@ export class CodexAppServerClient extends Context.Service<
     readonly raw: CodexAppServerClientRaw;
     /** Completes with the error every later request fails with, once the transport has ended. */
     readonly termination: Effect.Effect<CodexError.CodexAppServerError>;
+    readonly isTerminated: Effect.Effect<boolean>;
     readonly request: <M extends CodexRpc.ClientRequestMethod>(
       method: M,
       payload: CodexRpc.ClientRequestParamsByMethod[M],
@@ -244,6 +245,7 @@ export const make = Effect.fn("effect-codex-app-server/CodexAppServerClient.make
       respondError: transport.respondError,
     },
     termination: Deferred.await(terminated),
+    isTerminated: transport.isTerminated,
     request,
     notify,
     handleServerRequest: (method, handler) =>
