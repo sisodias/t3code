@@ -58,6 +58,7 @@ type HistoryRow = Pick<
     readonly inputIntent?: string;
     readonly createdBy?: string;
     readonly runId?: string | null;
+    readonly historyTurnStart?: boolean;
   };
 };
 export type SelectTimelinePageResult<Row extends HistoryRow = OrchestrationV2ProjectedTurnItem> = {
@@ -206,7 +207,10 @@ export function threadHistoryTurnStarts(
     if (item.type !== "user_message" && item.type !== "notification") return false;
     const firstInput = item.runId != null && !startedRuns.has(item.runId);
     if (item.runId != null) startedRuns.add(item.runId);
-    return item.type === "notification" ? firstInput : isThreadHistoryTurnStart(item);
+    return (
+      item.historyTurnStart ??
+      (item.type === "notification" ? firstInput : isThreadHistoryTurnStart(item))
+    );
   });
 }
 
@@ -223,6 +227,7 @@ export function isThreadHistoryUserTurn(item: HistoryRow["item"]): boolean {
 function selectOlderTimelinePage<Row extends HistoryRow>(input: {
   readonly items: ReadonlyArray<Row>;
   readonly exclusiveEndIndex: number;
+  readonly hasUserTurns?: boolean;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
   readonly rowEncodedBytes?: ((row: Row) => number) | undefined;
@@ -240,9 +245,10 @@ function selectOlderTimelinePage<Row extends HistoryRow>(input: {
   let rawTurns = 0;
   const candidates = input.items.slice(0, end);
   const turnStarts = threadHistoryTurnStarts(candidates.map((row) => row.item));
-  const turnLimit = candidates.some((row) => isThreadHistoryUserTurn(row.item))
-    ? policy.maxUserTurns
-    : undefined;
+  const turnLimit =
+    (input.hasUserTurns ?? candidates.some((row) => isThreadHistoryUserTurn(row.item)))
+      ? policy.maxUserTurns
+      : undefined;
   for (let index = end - 1; index >= 0; index -= 1) {
     const row = input.items[index]!;
     const rowBytes = rowCost(row);
@@ -321,6 +327,7 @@ function findCursorIndex(
 export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   readonly items: ReadonlyArray<Row>;
   readonly cursor: string;
+  readonly hasUserTurns?: boolean;
   readonly snapshotSequence: number;
   readonly policy?: ThreadHistoryPagePolicy | undefined;
   readonly rowEncodedBytes?: ((row: Row) => number) | undefined;
@@ -356,6 +363,7 @@ export function selectHistoryPageFromCursor<Row extends HistoryRow>(input: {
   return selectOlderTimelinePage({
     items: input.items,
     exclusiveEndIndex: anchorIndex,
+    ...(input.hasUserTurns === undefined ? {} : { hasUserTurns: input.hasUserTurns }),
     snapshotSequence: input.snapshotSequence,
     ...(input.rowEncodedBytes === undefined ? {} : { rowEncodedBytes: input.rowEncodedBytes }),
     policy,

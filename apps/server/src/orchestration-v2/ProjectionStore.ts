@@ -91,6 +91,7 @@ import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import {
   isThreadHistoryUserTurn,
+  decodeThreadHistoryCursor,
   isConversationHistoryItem,
   threadHistoryTurnStarts,
   THREAD_HISTORY_MAX_RAW_TURNS,
@@ -5350,6 +5351,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       >["inputIntent"];
       readonly createdBy?: "user" | "agent" | "system";
       readonly messageId?: MessageId;
+      readonly historyTurnStart?: boolean;
     };
     type TimelineIndexRow = {
       readonly sourceThreadId: ThreadId;
@@ -5466,6 +5468,139 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         ),
     );
 
+    const readHistoryPageIndex = Effect.fn("ProjectionStore.readHistoryPageIndex")(function* (
+      threadId: ThreadId,
+      cursor: string,
+      throughEntryId: string | undefined,
+    ) {
+      const fullIndex = () =>
+        readTimelineIndex(threadId, new Set()).pipe(
+          Effect.map((index) => ({
+            thread: index.records.thread,
+            visible: index.visible,
+            offset: 0,
+            hasUserTurns: undefined as boolean | undefined,
+          })),
+        );
+      const { thread } = yield* getThreadRecords(threadId, []);
+      const decoded = yield* Effect.try({
+        try: () => decodeThreadHistoryCursor(cursor),
+        catch: (cause) => new ProjectionStoreReadError({ threadId, cause }),
+      });
+      // Fork cursors can address several source threads and a synthetic boundary.
+      if (thread.forkedFrom?.type === "run" || decoded.st !== String(threadId))
+        return yield* fullIndex();
+      const visibleFrom = sql`
+        FROM orchestration_v2_projection_turn_items AS item
+        LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+        WHERE item.thread_id = ${threadId}
+          AND (run.status IS NULL OR run.status <> 'rolled_back')
+          AND NOT (item.type = 'user_message'
+            AND json_extract(item.payload_json, '$.inputIntent') IS 'queued_turn'
+            AND run.status IS 'cancelled')
+          AND NOT (item.type = 'run_interrupt_result'
+            AND EXISTS (SELECT 1 FROM orchestration_v2_projection_run_attempts AS attempt
+              WHERE attempt.run_id = item.run_id AND attempt.root_node_id = item.node_id
+                AND attempt.status = 'superseded')
+            AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items AS request
+              WHERE request.thread_id = item.thread_id AND request.run_id = item.run_id
+                AND request.type = 'run_interrupt_request'))`;
+      const anchors = yield* sql<{ ordinal: number }>`SELECT item.ordinal ${visibleFrom}
+        AND item.turn_item_id = ${decoded.si} LIMIT 1`;
+      const anchor = anchors[0];
+      // A deleted or hidden anchor keeps the existing positional recovery behavior.
+      if (anchor === undefined) return yield* fullIndex();
+      const counts = yield* sql<{ position: number; has_user_turns: number }>`
+        SELECT COUNT(*) AS position,
+          COALESCE(MAX(CASE WHEN item.type = 'user_message'
+            AND json_extract(item.payload_json, '$.inputIntent') IN ('turn_start', 'queued_turn')
+            AND json_extract(item.payload_json, '$.createdBy') = 'user' THEN 1 ELSE 0 END), 0) AS has_user_turns
+        ${visibleFrom} AND (item.ordinal, item.turn_item_id) < (${anchor.ordinal}, ${decoded.si})`;
+      const anchorPosition = counts[0]?.position ?? 0;
+      const hasUserTurns = counts[0]?.has_user_turns === 1;
+      const visible: Array<TimelineIndexRow> = [];
+      let seek = { ordinal: anchor.ordinal, id: decoded.si };
+      let inclusive = true;
+      const batchSize = 512;
+      while (true) {
+        const batch = yield* sql<{
+          ordinal: number;
+          turn_item_id: string;
+          run_id: string | null;
+          node_id: string | null;
+          type: OrchestrationV2TurnItem["type"];
+          input_intent: NonNullable<TimelineIndexItem["inputIntent"]> | null;
+          created_by: "user" | "agent" | "system" | null;
+          message_id: string | null;
+          notification_turn_start: number | null;
+        }>`SELECT item.ordinal, item.turn_item_id, item.run_id, item.node_id, item.type,
+          CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
+          CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
+          CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id,
+          CASE WHEN item.type = 'notification' THEN item.turn_item_id = (
+            SELECT first_input.turn_item_id FROM orchestration_v2_projection_turn_items AS first_input
+            WHERE first_input.run_id = item.run_id AND first_input.type IN ('user_message', 'notification')
+              AND NOT (first_input.type = 'user_message' AND run.status IS 'cancelled'
+                AND json_extract(first_input.payload_json, '$.inputIntent') IS 'queued_turn')
+            ORDER BY first_input.ordinal, first_input.turn_item_id LIMIT 1
+          ) END AS notification_turn_start
+          ${visibleFrom}
+          AND ${
+            inclusive
+              ? sql`(item.ordinal, item.turn_item_id) <= (${seek.ordinal}, ${seek.id})`
+              : sql`(item.ordinal, item.turn_item_id) < (${seek.ordinal}, ${seek.id})`
+          }
+          ORDER BY item.ordinal DESC, item.turn_item_id DESC LIMIT ${batchSize}`;
+        visible.unshift(
+          ...batch.toReversed().map((row): TimelineIndexRow => ({
+            sourceThreadId: threadId,
+            sourceItemId: TurnItemId.make(row.turn_item_id),
+            visibility: "local",
+            item: {
+              id: TurnItemId.make(row.turn_item_id),
+              threadId,
+              runId: row.run_id === null ? null : RunId.make(row.run_id),
+              nodeId: row.node_id === null ? null : NodeId.make(row.node_id),
+              type: row.type,
+              ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
+              ...(row.created_by === null ? {} : { createdBy: row.created_by }),
+              ...(row.message_id === null ? {} : { messageId: MessageId.make(row.message_id) }),
+              ...(row.type !== "notification"
+                ? {}
+                : { historyTurnStart: row.notification_turn_start === 1 }),
+            },
+          })),
+        );
+        const offset = anchorPosition - visible.length + 1;
+        const candidates = visible.map((row, position) => ({
+          ...row,
+          position: position + offset,
+        }));
+        const page = selectHistoryPageFromCursor({
+          items: candidates,
+          cursor,
+          snapshotSequence: decoded.seq,
+          rowEncodedBytes: () => 0,
+          hasUserTurns,
+          policy: {
+            ...THREAD_HISTORY_PAGE_POLICY,
+            maxUserTurns: OLDER_THREAD_USER_TURN_LIMIT * (throughEntryId === undefined ? 1 : 2),
+            maxItems: THREAD_HISTORY_PAGE_POLICY.maxItems * (throughEntryId === undefined ? 1 : 2),
+          },
+        });
+        if (
+          batch.length < batchSize ||
+          (page.items.length > 0 && page.items[0]?.sourceItemId !== visible[0]?.sourceItemId)
+        ) {
+          return { thread, visible, offset, hasUserTurns };
+        }
+        const oldest = batch.at(-1);
+        if (oldest === undefined) return { thread, visible, offset, hasUserTurns };
+        seek = { ordinal: oldest.ordinal, id: oldest.turn_item_id };
+        inclusive = false;
+      }
+    });
+
     const { searchThread, searchThreadStream } = yield* makeThreadFind((threadId) =>
       readTimelineIndex(threadId, new Set()).pipe(Effect.map((index) => index.visible)),
     );
@@ -5479,8 +5614,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const index = yield* readTimelineIndex(threadId, new Set());
-            if (index.records.thread.deletedAt !== null)
+            const index = yield* readHistoryPageIndex(threadId, cursor, throughEntryId);
+            if (index.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const revisions = yield* sql<{
               sequence: number;
@@ -5493,20 +5628,21 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
                 selectHistoryPageFromCursor({
                   items: index.visible.map((row, position) => ({
                     ...row,
-                    position,
-                    canonicalPosition: position,
+                    position: position + index.offset,
+                    canonicalPosition: position + index.offset,
                   })),
                   cursor,
                   snapshotSequence,
                   rowEncodedBytes: () => 0,
                   throughEntryId,
+                  ...(index.hasUserTurns === undefined ? {} : { hasUserTurns: index.hasUserTurns }),
                 }),
               catch: (cause) => new ProjectionStoreReadError({ threadId, cause }),
             });
             const end = (page.items.at(-1)?.canonicalPosition ?? -1) + 1;
-            const hasUserTurns = index.visible
-              .slice(0, end)
-              .some((row) => isThreadHistoryUserTurn(row.item));
+            const hasUserTurns =
+              index.hasUserTurns ??
+              index.visible.slice(0, end).some((row) => isThreadHistoryUserTurn(row.item));
             const materialized =
               conversationOnly && hasUserTurns
                 ? page.items.filter((row) => isConversationHistoryItem(row.item))
