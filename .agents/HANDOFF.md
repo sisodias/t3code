@@ -1,5 +1,13 @@
 # SISO Code: where work stands
 
+## 20 Oct 15:20 UTC (mini release): checkout preserved and updated; release and provider proof blocked
+
+- Host verified as `Shaans-Mac-mini.local` (mini-fast). Preserved the four local merge commits plus the generated route change and seven session-context files in `estate/wip-20261020-mini-siso-code`, pushed at `97b6d19fb3e484e46ffd41ec5f1340d8832a2e97`. Retained the old local main as `estate/preserved-main-20261020-mini-siso-code`; the canonical checkout now matches `origin/main` at `e65b9abc7f14131f70e7b100fae6af55f64d1771` (#107-#111).
+- Read `siso/release.sh` and submitted `heavy -- ./siso/release.sh`. Admission remained `HELD: ESTATE-MINI: system disk below 25 GiB floor`; `df -h /` reported 24 GiB available. Cancelled only this queued job (exit 130), before the release script ran. No build, new release, installation, or restart occurred. Latest published release remains `laptop-f8fd7a3b`.
+- Mini-only preflight: read-only SQLite URI query returned `active_runs=0` for running/starting/preparing and `unarchived_active_runs=0` including waiting. Installed TAG and runtime identity both report `laptop-9b099236`. `http://100.66.34.21:5490/` returned HTTP 200; loopback did not connect. Launchd binds this mini's server to `100.66.34.21:5490`.
+- The saved mini MCP bearer returned HTTP 401 on `tools/list`. Did not invoke `mini-t3`: its expired-token refresh runs the CLI session issuer against live state, conflicting with this task's read-only database rule. No scratch threads were created; the three `codex` / `gpt-6.1-sol` and one `claude-haiku-5-5` completion checks remain unrun, so the Codex fix is **not verified on the mini** by this attempt.
+- Resume requires disk-space admission and a valid mini server API session. Also account for the installer's readiness probe: it defaults to loopback and rejects non-loopback health URLs, while this mini listens only on its tailnet address. After addressing that, publish the main release, recheck zero active runs, install only here, prove three Codex replies and one Claude reply reach completed, and archive those scratch threads. The laptop was untouched.
+
 ## 20 Oct 04:20 (db-stall): step 1 merged (#95); steps 2-4 and the install are open (Shaan: "yes do all of these")
 
 - Step 1 done: Sqlite.ts cache_size 256 MB, mmap 16 GB, temp_store MEMORY (local tests pass; siso-ci was still pending, merged on local tests).
