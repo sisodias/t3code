@@ -57,8 +57,7 @@ const fixture = Effect.fn("archiveFixture")(function* () {
   const stateDir = NodePath.join(baseDir, "userdata");
   const databasePath = NodePath.join(stateDir, "statev2.sqlite");
   yield* Effect.void.pipe(
-    Effect.provide(Sqlite.layerFromPath(databasePath)),
-    Effect.provide(NodeServices.layer),
+    Effect.provide(Sqlite.layerFromPath(databasePath).pipe(Layer.provide(NodeServices.layer))),
   );
   const db = new NodeSqlite.DatabaseSync(databasePath);
   db.exec("PRAGMA journal_mode = DELETE; PRAGMA auto_vacuum = NONE; VACUUM;");
@@ -258,7 +257,7 @@ it.live(
           (yield* projections.getThread(ThreadId.make("cold-00")).pipe(Effect.flip))._tag,
         ).toBe("ProjectionStoreThreadNotFoundError");
         expect((yield* projections.getThread(ThreadId.make("active"))).id).toBe("active");
-      }).pipe(Effect.provide(verification), Effect.provide(NodeServices.layer));
+      }).pipe(Effect.provide(verification.pipe(Layer.provideMerge(NodeServices.layer))));
       expect((yield* run(f.baseDir, true)).threads).toBe(0);
     }),
 );

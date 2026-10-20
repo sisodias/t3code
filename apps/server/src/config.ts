@@ -52,7 +52,7 @@ export class ServerConfig extends Context.Service<
     readonly logLevel: LogLevel.LogLevel;
     readonly traceMinLevel: LogLevel.LogLevel;
     readonly traceTimingEnabled: boolean;
-    readonly traceFileEnabled: boolean;
+    readonly traceFileEnabled?: boolean | undefined;
     readonly traceBatchWindowMs: number;
     readonly traceMaxBytes: number;
     readonly traceMaxFiles: number;

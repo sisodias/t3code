@@ -11,7 +11,7 @@ const DROPPABLE = new Set(["ENOSPC", "EDQUOT", "EFBIG", "EPIPE"]);
 export const guardStdioStream = (
   stream: NodeJS.WriteStream,
   writeSync: (fd: number, chunk: string | Buffer) => unknown = (fd, chunk) =>
-    NodeFs.writeSync(fd, chunk),
+    typeof chunk === "string" ? NodeFs.writeSync(fd, chunk) : NodeFs.writeSync(fd, chunk),
 ) => {
   let dropped = 0;
   const fileStream = stream as unknown as {

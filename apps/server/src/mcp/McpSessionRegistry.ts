@@ -93,9 +93,9 @@ export interface McpSessionRegistryOptions {
 }
 
 /**
- * The bound matters because `/mcp` is mounted outside the environment auth
- * stack and is reachable on whatever host the server binds to, so this token is
- * the only thing guarding the `t3-code` toolkits on a remote-reachable server.
+ * `/mcp` is outside environment auth, so idle tokens stop authenticating.
+ * Keep expired records until explicit revocation: a trusted provider turn can
+ * refresh the token its subprocess still holds; MCP requests cannot.
  */
 const DEFAULT_LIVENESS_WINDOW_MS = 24 * 60 * 60 * 1_000;
 
@@ -210,11 +210,6 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       .digest("SHA-256", new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
-  const pruneDead = (records: ReadonlyMap<string, CredentialRecord>, timestamp: number) => {
-    const next = new Map(Array.from(records).filter(([, record]) => timestamp <= record.expiresAt));
-    return next.size === records.size ? records : next;
-  };
-
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
     function* (request) {
       const issuedAt = yield* currentTimeMillis;
@@ -240,7 +235,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         issuedAt,
       };
       yield* SynchronizedRef.updateEffect(state, ({ records }) => {
-        const next = new Map(pruneDead(records, issuedAt));
+        const next = new Map(records);
         next.set(tokenHash, { tokenHash, scope, expiresAt: issuedAt + livenessWindowMs });
         return save(next);
       }).pipe(Effect.uninterruptible);
@@ -265,13 +260,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const tokenHash = yield* hashToken(rawToken);
       const timestamp = yield* currentTimeMillis;
       return yield* SynchronizedRef.modifyEffect(state, ({ records }) => {
-        const current = pruneDead(records, timestamp);
-        const record = current.get(tokenHash);
-        if (!record)
-          return (current === records ? Effect.succeed({ records }) : save(current)).pipe(
-            Effect.map((state) => [undefined, state] as const),
-          );
-        const next = new Map(current);
+        const record = records.get(tokenHash);
+        if (!record || timestamp > record.expiresAt) {
+          return Effect.succeed([undefined, { records }] as const);
+        }
+        const next = new Map(records);
         next.set(tokenHash, { ...record, expiresAt: timestamp + livenessWindowMs });
         return save(next).pipe(Effect.map((state) => [record.scope, state] as const));
       }).pipe(Effect.uninterruptible);
@@ -282,9 +275,8 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     function* (threadId) {
       const timestamp = yield* currentTimeMillis;
       yield* SynchronizedRef.updateEffect(state, ({ records }) => {
-        const current = pruneDead(records, timestamp);
-        const next = new Map(current);
-        for (const [tokenHash, record] of current) {
+        const next = new Map(records);
+        for (const [tokenHash, record] of records) {
           if (record.scope.thread.threadId === threadId) {
             next.set(tokenHash, { ...record, expiresAt: timestamp + livenessWindowMs });
           }
@@ -317,26 +309,35 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
 
 let activeMcpSessionRegistry: McpSessionRegistryShape | undefined;
 
-const make = Effect.acquireRelease(
-  Effect.gen(function* () {
-    const { secretsDir } = yield* ServerConfig.ServerConfig;
-    return yield* makeWithOptions({ secretsDir });
-  }).pipe(
-    Effect.tap((registry) =>
-      Effect.sync(() => {
-        activeMcpSessionRegistry = registry;
-      }),
+const makeActive = <E, R>(registry: Effect.Effect<McpSessionRegistryShape, E, R>) =>
+  Effect.acquireRelease(
+    registry.pipe(
+      Effect.tap((registry) =>
+        Effect.sync(() => {
+          activeMcpSessionRegistry = registry;
+        }),
+      ),
     ),
-  ),
-  (registry) =>
-    Effect.sync(() => {
-      if (activeMcpSessionRegistry === registry) {
-        activeMcpSessionRegistry = undefined;
-      }
+    (registry) =>
+      Effect.sync(() => {
+        if (activeMcpSessionRegistry === registry) {
+          activeMcpSessionRegistry = undefined;
+        }
+      }),
+  );
+
+export const layer = Layer.effect(
+  McpSessionRegistry,
+  makeActive(
+    Effect.gen(function* () {
+      const { secretsDir } = yield* ServerConfig.ServerConfig;
+      return yield* makeWithOptions({ secretsDir });
     }),
+  ),
 );
 
-export const layer = Layer.effect(McpSessionRegistry, make);
+/** The active registry without persistence, for tests that move a TestClock past file writes. */
+export const layerInMemory = Layer.effect(McpSessionRegistry, makeActive(makeWithOptions()));
 
 export const issueActiveMcpCredential = (
   request: McpCredentialRequest,
