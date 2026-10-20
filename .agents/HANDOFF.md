@@ -1,5 +1,16 @@
 # SISO Code: where work stands
 
+## 20 Oct 15:33 UTC (mini release rerun): published, installed, Codex 3/3 and Claude 1/1 verified
+
+- Built clean `origin/main` at `ab6f9a78efaa58d33adc79f2992826d02063329c` on `Shaans-Mac-mini.local` through `heavy -- ./siso/release.sh`. Published [laptop-ab6f9a78](https://github.com/sisodias/siso-code/releases/tag/laptop-ab6f9a78), asset `siso-code-laptop-ab6f9a78.tar.gz` (109,878,932 bytes). The stale ESTATE-MINI hold still named a departed PID despite 28 GiB available; cleared it under the rerun authorization. No existing worktree needed removal.
+- Read-only SQLite preflight returned `active_runs=0` and zero unarchived active runs including waiting. Installed on this Mini only through `SISO_CODE_HEALTH_URL=http://100.66.34.21:5490/ heavy -- ./siso/release.sh install`: `installed and verified running laptop-ab6f9a78`. Runtime identity tag matched, PID `20052` owned port `5490`, and the Mini health URL returned HTTP 200. The laptop was not installed or restarted.
+- Used the Mini's authenticated MCP and WS APIs, temporarily enabling provider instance `codex`. Three fresh scratch threads with `codex` / `gpt-6.1-sol` and one with `claudeAgent` / `claude-haiku-5-5` each received exactly `Reply with the single word OK`, reached `completed`, and returned the assistant reply `OK`. Archived all four through MCP; restored Codex's original `enabled=false` through WS. Read-only readback: `archived_scratch_threads=4`, `completed_scratch_runs=4`, `codex_exit_error_events=0`, `codex_exit_error_items=0`, `active_runs=0`. Post-proof Mini HTTP 200.
+- Proof 1: `codex` / `gpt-6.1-sol`, thread `mcp:f6105e12-5e84-402f-b68a-3bd626b4580c`, completed with `OK`, archived.
+- Proof 2: `codex` / `gpt-6.1-sol`, thread `mcp:f2e95d08-cd7b-43e4-bc5c-3388265109cb`, completed with `OK`, archived.
+- Proof 3: `codex` / `gpt-6.1-sol`, thread `mcp:c5bb9a32-3546-4be1-988f-318bcd03231c`, completed with `OK`, archived.
+- Proof 4: `claudeAgent` / `claude-haiku-5-5`, thread `mcp:73220da6-0cff-41b3-b034-831157996c8d`, completed with `OK`, archived.
+- Local regression check: `PATH=/opt/homebrew/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin heavy -- ./node_modules/.bin/vp test run packages/effect-codex-app-server/src/client.test.ts apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.processExit.test.ts` returned 2 test files passed, 5 tests passed (Node 25.4.0). The initial Node 22.13.1 run failed two fixture tests because that runtime does not load the TypeScript mock by default; rerunning with Node 25 required no source change. Runtime proof, installer output, and readback are also retained locally in `/tmp/siso-mini-proof-20261020.log`, `/tmp/siso-mini-install-20261020.log`, and `/tmp/siso-mini-readback-20261020.txt`.
+
 ## 20 Oct 15:24 UTC (mini release): checkout preserved, API access recovered; release blocked by disk admission
 
 - Host verified as `Shaans-Mac-mini.local` (mini-fast). Preserved the four local merge commits plus the generated route change and seven session-context files in `estate/wip-20261020-mini-siso-code`, pushed at `97b6d19fb3e484e46ffd41ec5f1340d8832a2e97`. Retained the old local main as `estate/preserved-main-20261020-mini-siso-code`; the canonical checkout now matches `origin/main` at `e65b9abc7f14131f70e7b100fae6af55f64d1771` (#107-#111).
