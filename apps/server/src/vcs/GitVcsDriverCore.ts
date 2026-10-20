@@ -81,6 +81,10 @@ const REVIEW_DIFF_ARGS = [
   ...PATCH_RENDER_PREFIX_ARGS,
 ];
 const STATUS_UPSTREAM_REFRESH_INTERVAL = Duration.seconds(15);
+// siso: every worktree runs its own 180 s remote poller, and the 15 s cache above
+// let each one fetch the same repo every cycle (a 16 GB laptop with many worktrees
+// sat at load 40). One successful fetch per repo and remote serves them all.
+const STATUS_UPSTREAM_FETCH_REUSE = Duration.seconds(150);
 const STATUS_UPSTREAM_REFRESH_TIMEOUT = Duration.seconds(5);
 const STATUS_UPSTREAM_FETCH_TIMEOUT = Duration.minutes(5);
 
@@ -1289,7 +1293,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     ];
     const key = `${gitCommonDir}\0${remoteName}`;
     const failure = statusRemoteRefreshFailures.get(key);
-    if (failure && (yield* Clock.currentTimeMillis) < failure.retryAt) return;
+    const now = yield* Clock.currentTimeMillis;
+    if (failure && now < failure.retryAt) return;
+    const fetchedAt = statusRemoteFetchedAt.get(key);
+    if (
+      fetchedAt !== undefined &&
+      now - fetchedAt < Duration.toMillis(STATUS_UPSTREAM_FETCH_REUSE)
+    ) {
+      return;
+    }
     const fiber = yield* Effect.uninterruptible(
       Effect.gen(function* () {
         const pending = statusFetches.get(key);
@@ -1305,9 +1317,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         }).pipe(
           Effect.asVoid,
           Effect.tap(() =>
-            Effect.sync(() => {
-              statusRemoteRefreshFailures.delete(key);
-            }),
+            Clock.currentTimeMillis.pipe(
+              Effect.map((fetchedAt) => {
+                statusRemoteRefreshFailures.delete(key);
+                statusRemoteFetchedAt.set(key, fetchedAt);
+              }),
+            ),
           ),
           Effect.tapError(() => recordStatusRemoteRefreshFailure(key)),
           Effect.tapCause((cause) => Effect.logWarning("Background Git fetch failed", cause)),
@@ -1538,6 +1553,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   });
 
   const statusRemoteRefreshFailures = new Map<string, { count: number; retryAt: number }>();
+  const statusRemoteFetchedAt = new Map<string, number>();
   const statusRemoteRefreshFailureKey = (cacheKey: StatusRemoteRefreshCacheKey) =>
     `${cacheKey.gitCommonDir}\0${cacheKey.remoteName}`;
   const recordStatusRemoteRefreshFailure = Effect.fn(

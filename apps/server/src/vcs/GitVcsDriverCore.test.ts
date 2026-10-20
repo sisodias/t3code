@@ -621,6 +621,32 @@ describe("pullCurrentBranch", () => {
     ),
   );
 
+  it.effect("serves every poller of a repository from one successful fetch", () =>
+    Effect.gen(function* () {
+      const fixture = yield* controlledStatusFetch;
+      const firstStatus = yield* fixture.status().pipe(Effect.forkScoped);
+      const first = yield* Queue.take(fixture.started);
+      yield* Deferred.succeed(first.release, ChildProcessSpawner.ExitCode(0));
+      yield* Fiber.join(firstStatus);
+
+      for (let i = 0; i < 9; i++) {
+        yield* TestClock.adjust("16 seconds");
+        yield* fixture.status();
+      }
+      assert.equal(yield* Ref.get(fixture.attempts), 1);
+
+      yield* TestClock.adjust("16 seconds");
+      const laterStatus = yield* fixture.status().pipe(Effect.forkScoped);
+      const later = yield* Queue.take(fixture.started);
+      yield* Deferred.succeed(later.release, ChildProcessSpawner.ExitCode(0));
+      yield* Fiber.join(laterStatus);
+      assert.equal(yield* Ref.get(fixture.attempts), 2);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(layerServerConfig.pipe(Layer.provideMerge(NodeServices.layer))),
+    ),
+  );
+
   it.effect("backs off failures after the status waiter has returned", () =>
     Effect.gen(function* () {
       const fixture = yield* controlledStatusFetch;
@@ -657,7 +683,7 @@ describe("pullCurrentBranch", () => {
       yield* Fiber.join(recoveredStatus);
       assert.equal(yield* Ref.get(fixture.attempts), 3);
 
-      yield* TestClock.adjust("15 seconds");
+      yield* TestClock.adjust("150 seconds");
       const failedAgainStatus = yield* fixture.status().pipe(Effect.forkScoped);
       const failedAgain = yield* Queue.take(fixture.started);
       yield* Deferred.succeed(failedAgain.release, ChildProcessSpawner.ExitCode(128));

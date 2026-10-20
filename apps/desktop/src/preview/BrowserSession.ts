@@ -38,6 +38,9 @@ const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
   // and every preview guest, so a page that goes fullscreen fills its own
   // webview instead of taking over the whole T3 window.
   "fullscreen",
+  // siso: camera and microphone for the apps we build in the preview (GO-LIVE, 20 Oct: without it the page was denied
+  // and the work moved to Chrome). Electron still asks macOS, so the OS prompt stays the user's gate.
+  "media",
   // Deliberately NOT local-fonts: preview sessions run untrusted web content,
   // and silently granting it would hand every page the user's installed-font
   // fingerprint (and font file bytes via FontData.blob()).
