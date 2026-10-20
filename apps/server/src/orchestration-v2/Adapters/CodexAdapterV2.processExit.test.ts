@@ -1,8 +1,7 @@
-import * as NodeOS from "node:os";
-
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { CodexSettings, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -16,6 +15,8 @@ import * as Schema from "effect/Schema";
 import * as ServerConfig from "../../config.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 
+const defaultCodexSettings = Schema.decodeSync(CodexSettings)({});
+
 it.layer(NodeServices.layer)("CodexAdapterV2 native process exit", (it) => {
   it.effect.each(["before-initialize", "thread/start"] as const)(
     "marks the shared runtime exited when the production launcher exits 0 at %s",
@@ -24,7 +25,8 @@ it.layer(NodeServices.layer)("CodexAdapterV2 native process exit", (it) => {
         const fs = yield* FileSystem.FileSystem;
         const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-codex-launch-" });
         const peerPath = `${home}/codex-peer.cjs`;
-        const binaryPath = NodeOS.platform() === "win32" ? `${home}/codex-peer.cmd` : peerPath;
+        const platform = yield* HostProcess.Platform;
+        const binaryPath = platform === "win32" ? `${home}/codex-peer.cmd` : peerPath;
         // Exercise the production factory's argv, environment, and stdio without
         // loading a real Codex home, credentials, or the live SISO Code database.
         yield* fs.writeFileString(
@@ -62,7 +64,7 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
         );
         const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
           instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
-          settings: { ...Schema.decodeSync(CodexSettings)({}), binaryPath, homePath: home },
+          settings: { ...defaultCodexSettings, binaryPath, homePath: home },
           environment: {},
           clientFactory: yield* Effect.service(CodexAdapterV2.CodexAppServerClientFactory).pipe(
             Effect.provide(context),
