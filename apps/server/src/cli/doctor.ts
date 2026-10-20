@@ -6,6 +6,7 @@ import { Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 
 import * as BootService from "../cloud/bootService.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
+import * as DatabaseArchive from "../siso/DatabaseArchive.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import * as CliService from "./service.ts";
 
@@ -124,6 +125,40 @@ export const runDoctor = Effect.fn("runDoctor")(function* (
   }
 });
 
+const archiveCommand = Command.make("archive", {
+  baseDir: Flag.String("base-dir").pipe(
+    Flag.withDescription(
+      "T3 data directory containing userdata/statev2.sqlite. The server must be stopped.",
+    ),
+  ),
+  olderThan: Flag.String("older-than").pipe(Flag.withDefault("14d")),
+  apply: Flag.Boolean("apply").pipe(Flag.withDefault(false)),
+}).pipe(
+  Command.withDescription(
+    "Cold-archive inactive archived/deleted threads offline. Dry run unless --apply is passed. Retains the complete original database.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const archive = yield* DatabaseArchive.DatabaseArchive;
+      const result = yield* archive.run(flags);
+      yield* Console.log(
+        `${flags.apply ? "Archive" : "Dry run"}: ${result.threads} threads, ${result.tables.reduce((sum, table) => sum + table.rows, 0)} rows, ${formatBytes(result.tables.reduce((sum, table) => sum + table.bytes, 0))} logical bytes (indexes excluded).`,
+      );
+      for (const table of result.tables.filter((table) => table.rows > 0)) {
+        yield* Console.log(`  ${table.table}: ${table.rows} rows, ${formatBytes(table.bytes)}`);
+      }
+      yield* Console.log(
+        `Archive: ${result.archivePath}\nTemporary free space budget: ${formatBytes(result.requiredFreeBytes)} (working copy + estimated archive + 1 GiB reserve).`,
+      );
+      if (result.backupPath) {
+        yield* Console.log(
+          `Hot DB: ${formatBytes(result.databaseBytes)} -> ${formatBytes(result.afterBytes!)}; integrity_check: ok; auto_vacuum: INCREMENTAL.\nComplete original retained: ${result.backupPath}\nTotal disk usage grows while this backup is retained. Move it to approved storage separately to reclaim disk.`,
+        );
+      } else yield* Console.log("Nothing changed.");
+    }).pipe(Effect.provide(DatabaseArchive.layer)),
+  ),
+);
+
 export const doctorCommand = Command.make("doctor", {
   ...projectLocationFlags,
   fix: Flag.Boolean("fix").pipe(
@@ -147,4 +182,5 @@ export const doctorCommand = Command.make("doctor", {
       );
     }),
   ),
+  Command.withSubcommands([archiveCommand]),
 );
