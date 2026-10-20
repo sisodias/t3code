@@ -51,6 +51,7 @@ import { layerSisoPagesRoute } from "./siso/pagesRoute.ts"; // siso: console pag
 import { layerSisoPromptsRoute, layerSisoSavePromptRoute } from "./siso/promptsRoute.ts"; // siso: prompt bank
 import { sisoStuckRunWatchdog } from "./siso/stuckRunWatchdog.ts"; // siso: stuck-run watchdog
 import { sisoIdleCompact } from "./siso/idleCompact.ts"; // siso: idle seats compact themselves
+import { sisoThreadCap } from "./siso/threadCap.ts"; // siso: at most 1,000 active threads
 import {
   guardHttpResponseWriteErrors,
   rejectRequestsUntilServing,
@@ -588,6 +589,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // siso: a run its provider went quiet on for 10 min is interrupted so its queue runs.
   Layer.effectDiscard(ServerActivation.forkParked(sisoStuckRunWatchdog)),
   Layer.effectDiscard(ServerActivation.forkParked(sisoIdleCompact)),
+  Layer.effectDiscard(ServerActivation.forkParked(sisoThreadCap)),
   layerIdleCompactionWorker,
   StorageCleanup.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
   DatabaseStorage.layer.pipe(

@@ -55,6 +55,7 @@ import {
   type WebhookRequest,
 } from "./webhookTemplate.ts";
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
+import { hasQueuedTick } from "../siso/scheduledTickBacklog.ts"; // siso
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 const WEBHOOK_DELIVERY_RETENTION = 50;
@@ -738,6 +739,18 @@ export const layer = Layer.effect(
                   ? "The task was paused before this delivery ran."
                   : null;
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
+        }
+
+        if (
+          trigger === "scheduled" &&
+          active.threadId !== null &&
+          (yield* hasQueuedTick(active.threadId, active.id).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.orElseSucceed(() => false),
+          ))
+        ) {
+          yield* rescheduleMissedRun(active, startedAt);
+          return { task: active, threadId: null };
         }
 
         yield* markRunning(active.id, startedAtIso);
