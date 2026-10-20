@@ -155,4 +155,28 @@ it.layer(NodeServices.layer)("effect-codex-app-server client", (it) => {
       assert.equal(initialized.userAgent, "mock-codex-app-server");
     }),
   );
+
+  it.effect("reports a clean exit, with its stderr, to termination and to later requests", () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const handle = yield* spawner.spawn(
+        ChildProcess.make(process.execPath, [
+          "-e",
+          "process.stderr.write('app-server shutting down: stdin closed\\n'); process.exit(0)",
+        ]),
+      );
+      const context = yield* Layer.build(CodexClient.layerChildProcess(handle));
+      const client = yield* Effect.service(CodexClient.CodexAppServerClient).pipe(
+        Effect.provide(context),
+      );
+
+      const termination = yield* client.termination.pipe(Effect.timeout("5 seconds"));
+      assert.equal(termination._tag, "CodexAppServerProcessExitedError");
+      assert.include(termination.message, "exited with code 0");
+      assert.include(termination.message, "stdin closed");
+
+      const request = yield* Effect.flip(client.request("account/read", { refreshToken: false }));
+      assert.equal(request._tag, "CodexAppServerProcessExitedError");
+    }).pipe(Effect.scoped),
+  );
 });

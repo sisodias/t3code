@@ -554,6 +554,11 @@ export interface ProviderAdapterV2SessionRuntime {
   readonly providerSession: OrchestrationV2ProviderSession;
   readonly events: Stream.Stream<ProviderAdapterV2Event, ProviderAdapterV2Error>;
   /**
+   * True once the provider process behind this session has gone. The manager
+   * replaces such a session on the next acquire instead of handing it out.
+   */
+  readonly exited?: Effect.Effect<boolean>;
+  /**
    * Manager-owned runtimes expose a synchronous subscription so concurrent
    * provider threads receive independent copies of the process event stream.
    * Adapter runtimes may omit this and expose only their single-consumer event stream.
