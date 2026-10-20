@@ -24,12 +24,15 @@ STATE=${SISO_CODE_STATE:-$HOME/.local/state/siso-code}
 verify_runtime() {
   node --input-type=module - "$STATE/runtime-version.json" "$TAG" "${SISO_CODE_HEALTH_URL:-http://127.0.0.1:5490/}" <<'JS'
 import fs from 'node:fs';
+import os from 'node:os';
 import {execFileSync} from 'node:child_process';
 try {
   const [file, expected, address] = process.argv.slice(2);
   const identity = JSON.parse(fs.readFileSync(file, 'utf8'));
   const url = new URL(address);
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) process.exit(1);
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const localAddresses = Object.values(os.networkInterfaces()).flat().map(entry => entry?.address);
+  if (!['127.0.0.1', 'localhost', '::1', ...localAddresses].includes(hostname)) process.exit(1);
   if (identity.tag !== expected || !Number.isInteger(identity.pid) || identity.pid <= 0) process.exit(1);
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');
   const listeners = execFileSync('/usr/sbin/lsof', ['-nP', '-iTCP:' + port, '-sTCP:LISTEN', '-t'], {encoding:'utf8'}).trim().split(/\s+/);
