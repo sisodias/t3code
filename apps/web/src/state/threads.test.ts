@@ -6,6 +6,7 @@ import {
   EnvironmentId,
   MessageId,
   RunId,
+  type ScopedThreadRef,
   ThreadId,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
@@ -91,7 +92,9 @@ function makeHarness() {
     keys.add(key);
     return states(key);
   };
+  const openThread = Atom.make<ScopedThreadRef | null>(null).pipe(Atom.keepAlive);
   const keepAlive = createRunningThreadKeepAliveAtom({
+    openThreadAtom: openThread,
     environmentIdsAtom: environmentIds,
     threadsAtom: threads,
     stateAtom,
@@ -99,6 +102,9 @@ function makeHarness() {
   registry.mount(keepAlive);
   return {
     registry,
+    open: (environmentId: EnvironmentId, id: string) =>
+      registry.set(openThread, { environmentId, threadId: ThreadId.make(id) }),
+    close: () => registry.set(openThread, null),
     environmentIds,
     threads,
     stateAtom,
@@ -111,63 +117,97 @@ function makeHarness() {
 }
 
 describe("createRunningThreadKeepAliveAtom", () => {
-  it("keeps running threads open across shell updates and thread view visits", () => {
-    const h = makeHarness();
-    h.registry.set(h.threads(LOCAL), [shell("a", "running"), shell("b", "idle"), shell("c", null)]);
-    h.registry.set(h.threads(REMOTE), [shell("d", "starting")]);
-    expect(h.openStreams()).toEqual(["local:a", "remote:d"]);
-
-    const live = detail("a", "running");
-    h.registry.set(h.stateAtom(LOCAL, "a"), live);
-    h.registry.mount(h.stateAtom(LOCAL, "a"))();
-
-    const kept = h.registry.get(h.keepAlive);
-    h.registry.set(h.threads(LOCAL), [shell("a", "running"), shell("b", "idle")]);
-    expect(h.registry.get(h.keepAlive)).toBe(kept);
-    expect(h.openStreams()).toEqual(["local:a", "remote:d"]);
-    expect(h.registry.get(h.stateAtom(LOCAL, "a"))).toBe(live);
-  });
-
-  it("holds a stopped thread until its own stream is live and shows the stop", () => {
+  it("mounts only the open detail among three running threads", () => {
     const h = makeHarness();
     h.registry.set(h.threads(LOCAL), [
       shell("a", "running"),
       shell("b", "running"),
       shell("c", "running"),
     ]);
-    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
-    h.registry.set(
-      h.stateAtom(LOCAL, "c"),
-      detail("c", "running", { status: "cached", error: Option.some("Could not sync.") }),
-    );
-
-    h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "idle"), shell("c", "idle")]);
-    expect(h.openStreams()).toEqual(["local:a", "local:b"]);
-
-    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "idle"));
-    h.registry.set(h.stateAtom(LOCAL, "b"), detail("b", "idle", { status: "synchronizing" }));
+    h.registry.set(h.threads(REMOTE), [shell("a", "running")]);
+    expect(h.openStreams()).toEqual([]);
+    h.open(LOCAL, "b");
     expect(h.openStreams()).toEqual(["local:b"]);
-    h.registry.set(h.stateAtom(LOCAL, "b"), detail("b", "idle"));
+    const live = detail("b", "running");
+    h.registry.set(h.stateAtom(LOCAL, "b"), live);
+    const kept = h.registry.get(h.keepAlive);
+    h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "running")]);
+    expect(h.registry.get(h.keepAlive)).toBe(kept);
+    expect(h.openStreams()).toEqual(["local:b"]);
+    expect(h.registry.get(h.stateAtom(LOCAL, "b"))).toBe(live);
+  });
+
+  it("releases a running detail immediately when navigating to another environment or away", () => {
+    const h = makeHarness();
+    h.registry.set(h.threads(LOCAL), [shell("a", "running")]);
+    h.registry.set(h.threads(REMOTE), [shell("a", "running")]);
+    h.open(LOCAL, "a");
+    expect(h.openStreams()).toEqual(["local:a"]);
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
+    h.open(REMOTE, "a");
+    expect(h.openStreams()).toEqual(["remote:a"]);
+    h.close();
     expect(h.openStreams()).toEqual([]);
   });
 
-  it("keeps queued threads open", () => {
+  it("holds the open stopped thread until its detail is live and shows the stop", () => {
     const h = makeHarness();
-    h.registry.set(h.threads(LOCAL), [shell("a", "queued")]);
+    h.registry.set(h.threads(LOCAL), [shell("a", "running"), shell("b", "running")]);
+    h.open(LOCAL, "a");
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
+    h.registry.set(h.threads(LOCAL), [shell("a", "idle"), shell("b", "idle")]);
     expect(h.openStreams()).toEqual(["local:a"]);
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "idle", { status: "synchronizing" }));
+    expect(h.openStreams()).toEqual(["local:a"]);
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "idle"));
+    expect(h.openStreams()).toEqual([]);
   });
 
-  it("follows environments that connect and go away", () => {
+  it("releases a stopping detail when navigating away before it catches up", () => {
+    const h = makeHarness();
+    h.registry.set(h.threads(LOCAL), [shell("a", "running")]);
+    h.open(LOCAL, "a");
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running"));
+    h.registry.set(h.threads(LOCAL), [shell("a", "idle")]);
+    expect(h.openStreams()).toEqual(["local:a"]);
+    h.close();
+    expect(h.openStreams()).toEqual([]);
+  });
+
+  it.each(["preparing", "queued", "starting", "running"] as const)(
+    "keeps the open %s thread",
+    (status) => {
+      const h = makeHarness();
+      h.registry.set(h.threads(LOCAL), [shell("a", status), shell("b", status)]);
+      h.open(LOCAL, "a");
+      expect(h.openStreams()).toEqual(["local:a"]);
+    },
+  );
+
+  it("releases stopped details with errors or deletion", () => {
+    const h = makeHarness();
+    h.registry.set(h.threads(LOCAL), [shell("a", "running")]);
+    h.open(LOCAL, "a");
+    h.registry.set(
+      h.stateAtom(LOCAL, "a"),
+      detail("a", "running", { error: Option.some("Could not sync.") }),
+    );
+    h.registry.set(h.threads(LOCAL), [shell("a", "idle")]);
+    expect(h.openStreams()).toEqual([]);
+    h.registry.set(h.threads(LOCAL), [shell("a", "running")]);
+    expect(h.openStreams()).toEqual(["local:a"]);
+    h.registry.set(h.stateAtom(LOCAL, "a"), detail("a", "running", { status: "deleted" }));
+    h.registry.set(h.threads(LOCAL), []);
+    expect(h.openStreams()).toEqual([]);
+  });
+
+  it("releases details in disabled environments and reopens on connection", () => {
     const h = makeHarness();
     h.registry.set(h.environmentIds, [LOCAL]);
     h.registry.set(h.threads(REMOTE), [shell("d", "running")]);
+    h.open(REMOTE, "d");
     expect(h.openStreams()).toEqual([]);
-
     h.registry.set(h.environmentIds, [LOCAL, REMOTE]);
-    expect(h.openStreams()).toEqual(["remote:d"]);
-
-    h.registry.set(h.stateAtom(REMOTE, "d"), detail("d", "running"));
-    h.registry.set(h.threads(REMOTE), [shell("d", "idle")]);
     expect(h.openStreams()).toEqual(["remote:d"]);
     h.registry.set(h.environmentIds, [LOCAL]);
     expect(h.openStreams()).toEqual([]);

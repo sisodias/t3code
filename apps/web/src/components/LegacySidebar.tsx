@@ -127,7 +127,7 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 
 import { useThreadActions } from "../hooks/useThreadActions";
 import { projectEnvironment } from "../state/projects";
-import { threadEnvironment, useEnvironmentThread } from "../state/threads";
+import { threadEnvironment } from "../state/threads";
 import { useEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../state/environments";
 import { buildThreadRouteParams, resolveActiveThreadRouteRef } from "../threadRoutes";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -185,7 +185,6 @@ import {
   archiveSelectedThreadEntries,
   buildMultiSelectThreadContextMenuItems,
   deleteSelectedThreadEntries,
-  getSidebarThreadIdsToPrewarm,
   resolveAdjacentThreadId,
   isContextMenuPointerDown,
   isSidebarNestedLinkClick,
@@ -243,11 +242,6 @@ const PROJECT_GROUPING_MODE_LABELS: Record<SidebarProjectGroupingMode, string> =
 };
 const SIDEBAR_ICON_ACTION_BUTTON_CLASS =
   "inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-0.75 text-icon-muted hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring";
-
-function SidebarThreadDetailPrewarmer({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
-  useEnvironmentThread(threadRef.environmentId, threadRef.threadId);
-  return null;
-}
 
 function clampSidebarThreadPreviewCount(value: number): SidebarThreadPreviewCount {
   return Math.min(
@@ -3221,19 +3215,12 @@ function useLegacySidebarThreads(input: {
     }
     threadJumpCommandByKey.set(threadKey, jumpCommand);
   }
-  const prewarmedSidebarThreadRefs = getSidebarThreadIdsToPrewarm(visibleSidebarThreadKeys).flatMap(
-    (threadKey) => {
-      const ref = parseScopedThreadKey(threadKey);
-      return ref ? [ref] : [];
-    },
-  );
   return {
     sidebarThreadByKey,
     activeRouteProjectKey,
     visibleSidebarThreadKeys,
     threadJumpCommandByKey,
     threadJumpThreadKeys: [...threadJumpCommandByKey.keys()],
-    prewarmedSidebarThreadRefs,
   };
 }
 
@@ -3291,7 +3278,6 @@ export default function LegacySidebar() {
     visibleSidebarThreadKeys,
     threadJumpCommandByKey,
     threadJumpThreadKeys,
-    prewarmedSidebarThreadRefs,
   } = useLegacySidebarThreads({
     sortedProjects,
     physicalToLogicalKey,
@@ -3610,9 +3596,6 @@ export default function LegacySidebar() {
 
   return (
     <>
-      {prewarmedSidebarThreadRefs.map((threadRef) => (
-        <SidebarThreadDetailPrewarmer key={scopedThreadKey(threadRef)} threadRef={threadRef} />
-      ))}
       <SidebarChromeHeader isElectron={isElectron} />
 
       <SidebarProjectsContent

@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import { arrayElementsEqual } from "@t3tools/client-runtime/state/entities";
+import {
+  arrayElementsEqual,
+  parseThreadKey,
+  threadKey,
+} from "@t3tools/client-runtime/state/entities";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
@@ -9,7 +13,12 @@ import {
   type EnvironmentThreadState,
   createThreadEnvironmentAtoms,
 } from "@t3tools/client-runtime/state/threads";
-import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ThreadShell,
+  ScopedThreadRef,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -67,10 +76,11 @@ function isDetailDone<E>(result: AsyncResult.AsyncResult<EnvironmentThreadState,
 
 /**
  * The shell and detail streams are independent, so the shell can report a stop
- * before the detail loads or catches up. A stopped thread stays mounted until
- * its own detail is live and shows the stop too.
+ * before the detail loads or catches up. The open thread stays mounted until
+ * its own detail shows the stop too; navigating away always releases it.
  */
 export function createRunningThreadKeepAliveAtom<E>(input: {
+  readonly openThreadAtom: Atom.Atom<ScopedThreadRef | null>;
   readonly environmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
   readonly threadsAtom: (
     environmentId: EnvironmentId,
@@ -83,9 +93,13 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   const runningThreadIdsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyArray<ThreadId> = [];
     return Atom.make((get) => {
-      const running = get(input.threadsAtom(environmentId)).flatMap((thread) =>
-        isRunning(thread.status) ? [thread.id] : [],
-      );
+      const open = get(input.openThreadAtom);
+      const running =
+        open?.environmentId === environmentId
+          ? get(input.threadsAtom(environmentId)).flatMap((thread) =>
+              thread.id === open.threadId && isRunning(thread.status) ? [thread.id] : [],
+            )
+          : [];
       if (arrayElementsEqual(previous, running)) return previous;
       previous = running;
       return running;
@@ -93,11 +107,13 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   });
 
   return Atom.make((get): KeptThreads => {
+    const open = get(input.openThreadAtom);
     const previous = Option.getOrUndefined(get.self<KeptThreads>());
     const kept = new Map<EnvironmentId, ReadonlySet<ThreadId>>();
     for (const environmentId of get(input.environmentIdsAtom)) {
       const threadIds = new Set(get(runningThreadIdsAtom(environmentId)));
       for (const threadId of previous?.get(environmentId) ?? []) {
+        if (open?.environmentId !== environmentId || open.threadId !== threadId) continue;
         if (threadIds.has(threadId)) continue;
         const stateAtom = input.stateAtom(environmentId, threadId);
         // `once`, not `get`: a dependency on a stopped thread would hold its
@@ -115,10 +131,16 @@ export function createRunningThreadKeepAliveAtom<E>(input: {
   }).pipe(Atom.withLabel("web-running-thread-keep-alive"));
 }
 
-export const runningThreadKeepAliveAtom = createRunningThreadKeepAliveAtom({
-  environmentIdsAtom: Atom.map(environmentCatalog.catalogValueAtom, (catalog) => [
-    ...enabledEnvironmentIds(catalog),
-  ]),
-  threadsAtom: environmentThreadShells.environmentThreadsAtom,
-  stateAtom: environmentThreads.stateAtom,
-});
+const keepAliveFamily = Atom.family((key: string | null) =>
+  createRunningThreadKeepAliveAtom({
+    openThreadAtom: Atom.make<ScopedThreadRef | null>(key === null ? null : parseThreadKey(key)),
+    environmentIdsAtom: Atom.map(environmentCatalog.catalogValueAtom, (catalog) => [
+      ...enabledEnvironmentIds(catalog),
+    ]),
+    threadsAtom: environmentThreadShells.environmentThreadsAtom,
+    stateAtom: environmentThreads.stateAtom,
+  }),
+);
+
+export const runningThreadKeepAliveAtom = (ref: ScopedThreadRef | null) =>
+  keepAliveFamily(ref === null ? null : threadKey(ref));

@@ -41,10 +41,13 @@ import * as Stream from "effect/Stream";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 
 const DATABASE_NAME = "t3code:connection-runtime";
-const DATABASE_VERSION = 4;
+const DATABASE_VERSION = 5;
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
+const THREAD_RECENCY_STORE_NAME = "thread-recency";
+const THREAD_RECENCY_INDEX = "lastUsedAt";
+const MAX_CACHED_THREADS = 50;
 const SERVER_CONFIG_STORE_NAME = "server-config";
 const VCS_REFS_STORE_NAME = "vcs-refs";
 const CATALOG_KEY = "document";
@@ -130,6 +133,10 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
         }
         if (!request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
           request.result.createObjectStore(THREAD_STORE_NAME);
+        }
+        if (!request.result.objectStoreNames.contains(THREAD_RECENCY_STORE_NAME)) {
+          const recency = request.result.createObjectStore(THREAD_RECENCY_STORE_NAME);
+          recency.createIndex(THREAD_RECENCY_INDEX, "lastUsedAt");
         }
         if (!request.result.objectStoreNames.contains(SERVER_CONFIG_STORE_NAME)) {
           request.result.createObjectStore(SERVER_CONFIG_STORE_NAME);
@@ -359,6 +366,58 @@ function removeDatabaseValuesInRange(
 ) {
   return withDatabase(database, (opened) =>
     removeDatabaseValuesInRangeOnConnection(opened, storeName, range),
+  );
+}
+
+// Reads of the recency index use keys only, so pruning never clones or decodes
+// the cached projections. One transaction also serializes writers across tabs.
+function retainRecentThread(database: DatabaseHandle, key: string, encoded?: string) {
+  return withDatabase(database, (opened) =>
+    Effect.callback<void, ConnectionTransientError>((resume) => {
+      try {
+        const transaction = opened.transaction(
+          [THREAD_STORE_NAME, THREAD_RECENCY_STORE_NAME],
+          "readwrite",
+        );
+        transaction.addEventListener("abort", () => {
+          resume(
+            Effect.fail(
+              catalogError("write", transaction.error ?? "Thread cache transaction aborted"),
+            ),
+          );
+        });
+        transaction.addEventListener("complete", () => resume(Effect.void));
+        const store = transaction.objectStore(THREAD_STORE_NAME);
+        const recency = transaction.objectStore(THREAD_RECENCY_STORE_NAME);
+        const index = recency.index(THREAD_RECENCY_INDEX);
+        if (encoded !== undefined) store.put(encoded, key);
+        const newest = index.openKeyCursor(null, "prev");
+        newest.addEventListener("success", () => {
+          const lastUsedAt = Math.max(Date.now(), Number(newest.result?.key ?? 0) + 1);
+          const write = recency.put({ lastUsedAt }, key);
+          write.addEventListener("success", () => {
+            const allKeys = store.getAllKeys();
+            const recentKeys = index.getAllKeys();
+            recentKeys.addEventListener("success", () => {
+              const existing = new Set(allKeys.result);
+              const retained = new Set(
+                recentKeys.result.filter((key) => existing.has(key)).slice(-MAX_CACHED_THREADS),
+              );
+              // Legacy entries have no recency yet. Loading one promotes it;
+              // otherwise it is expendable when bringing an old cache under cap.
+              for (const oldKey of allKeys.result) {
+                if (!retained.has(oldKey)) store.delete(oldKey);
+              }
+              for (const oldKey of recentKeys.result) {
+                if (!retained.has(oldKey)) recency.delete(oldKey);
+              }
+            });
+          });
+        });
+      } catch (cause) {
+        resume(Effect.fail(catalogError("write", cause)));
+      }
+    }),
   );
 }
 
@@ -823,6 +882,12 @@ export const layer = Layer.effectContext(
                 THREAD_STORE_NAME,
                 threadCacheKey(environmentId, threadId),
               ),
+            ).pipe(
+              Effect.tap((loaded) =>
+                Option.isSome(loaded)
+                  ? retainRecentThread(database, threadCacheKey(environmentId, threadId))
+                  : Effect.void,
+              ),
             );
           }),
           Effect.mapError((cause) => persistenceError("load-thread", cause)),
@@ -835,9 +900,8 @@ export const layer = Layer.effectContext(
             threadId: snapshot.projection.thread.id,
             snapshot,
           }).pipe(Effect.mapError((cause) => persistenceError("save-thread", cause)));
-          yield* writeDatabaseValue(
+          yield* retainRecentThread(
             database,
-            THREAD_STORE_NAME,
             threadCacheKey(environmentId, snapshot.projection.thread.id),
             encoded,
           );
@@ -903,10 +967,11 @@ export const layer = Layer.effectContext(
           IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
         ).pipe(Effect.mapError((cause) => persistenceError("clear-vcs-refs", cause))),
       removeThread: (environmentId, threadId) =>
-        removeDatabaseValue(
-          database,
-          THREAD_STORE_NAME,
-          threadCacheKey(environmentId, threadId),
+        Effect.forEach(
+          [THREAD_STORE_NAME, THREAD_RECENCY_STORE_NAME],
+          (storeName) =>
+            removeDatabaseValue(database, storeName, threadCacheKey(environmentId, threadId)),
+          { discard: true },
         ).pipe(Effect.mapError((cause) => persistenceError("remove-thread", cause))),
       clear: (environmentId) =>
         Effect.all(
@@ -916,6 +981,11 @@ export const layer = Layer.effectContext(
             removeDatabaseValuesInRange(
               database,
               THREAD_STORE_NAME,
+              IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
+            ),
+            removeDatabaseValuesInRange(
+              database,
+              THREAD_RECENCY_STORE_NAME,
               IDBKeyRange.bound(`${environmentId}:`, `${environmentId}:\uffff`),
             ),
             removeDatabaseValue(database, SERVER_CONFIG_STORE_NAME, environmentId),

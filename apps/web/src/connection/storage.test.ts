@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ConnectionStorage from "./storage";
+import { makeThreadProjectionFixture } from "../test-fixtures";
 
 const emptyCatalog = {
   schemaVersion: 1,
@@ -388,5 +389,181 @@ describe("browser GitHub routing permissions", () => {
       );
       expect(yield* second.get(entry)).toBe("off");
     }).pipe(Effect.scoped),
+  );
+});
+
+// Model transaction completion and serialization as well as requests: the cache
+// must not finish before pruning commits, and separate tabs share the same lock.
+function threadCacheDatabase() {
+  const rows = new Map<string, unknown>();
+  const recency = new Map<string, unknown>();
+  const transactions: Array<() => void> = [];
+  let busy = false;
+  const startNext = () => {
+    if (busy) return;
+    const start = transactions.shift();
+    if (start !== undefined) {
+      busy = true;
+      start();
+    }
+  };
+  const database = Object.assign(new EventTarget(), {
+    close: vi.fn(),
+    transaction: () => {
+      let active = false;
+      let pending = 0;
+      const waiting: Array<() => void> = [];
+      const transaction = new EventTarget();
+      const request = (read: () => unknown) => {
+        pending++;
+        const result = Object.assign(new EventTarget(), {
+          result: undefined as unknown,
+          error: null,
+        });
+        const run = () =>
+          queueMicrotask(() => {
+            result.result = read();
+            result.dispatchEvent(new Event("success"));
+            if (--pending === 0) {
+              transaction.dispatchEvent(new Event("complete"));
+              busy = false;
+              startNext();
+            }
+          });
+        if (active) run();
+        else waiting.push(run);
+        return result;
+      };
+      const recent = () =>
+        [...recency.entries()]
+          .filter(
+            (entry): entry is [string, { lastUsedAt: number }] =>
+              typeof entry[1] === "object" && entry[1] !== null && "lastUsedAt" in entry[1],
+          )
+          .sort((a, b) => a[1].lastUsedAt - b[1].lastUsedAt);
+      const store = (values: Map<string, unknown>) => ({
+        get: (key: string) => request(() => values.get(key)),
+        put: (value: unknown, key: string) =>
+          request(() => {
+            values.set(key, value);
+            return key;
+          }),
+        delete: (key: string) => request(() => values.delete(key)),
+        getAllKeys: () => request(() => [...values.keys()]),
+        index: () => ({
+          openKeyCursor: () =>
+            request(() => {
+              const last = recent().at(-1);
+              return last === undefined ? null : { key: last[1].lastUsedAt };
+            }),
+          getAllKeys: () => request(() => recent().map(([key]) => key)),
+        }),
+      });
+      transactions.push(() => {
+        active = true;
+        waiting.forEach((run) => run());
+      });
+      queueMicrotask(startNext);
+      return Object.assign(transaction, {
+        objectStore: (name: string) => store(name === "thread" ? rows : recency),
+        error: null,
+      });
+    },
+  });
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("indexedDB", {
+    open: () => {
+      const request = Object.assign(new EventTarget(), { result: database, error: null });
+      queueMicrotask(() => request.dispatchEvent(new Event("success")));
+      return request;
+    },
+  });
+  return { rows, recency };
+}
+
+function cachedSnapshot(id: string) {
+  const projection = makeThreadProjectionFixture();
+  return {
+    snapshotSequence: 1,
+    projection: { ...projection, thread: { ...projection.thread, id: ThreadId.make(id) } },
+  };
+}
+
+describe("IndexedDB thread cache retention", () => {
+  it.effect(
+    "retains the 50 most recent of 60 saves across environments, even in one clock tick",
+    () =>
+      Effect.gen(function* () {
+        const { rows, recency } = threadCacheDatabase();
+        vi.spyOn(Date, "now").mockReturnValue(1000);
+        yield* Effect.gen(function* () {
+          const cache = yield* Persistence.EnvironmentCacheStore;
+          yield* Effect.forEach(
+            Array.from({ length: 60 }, (_, i) => i),
+            (i) =>
+              cache.saveThread(
+                EnvironmentId.make(i % 2 === 0 ? "local" : "remote"),
+                cachedSnapshot(`thread-${i}`),
+              ),
+            { concurrency: "unbounded" },
+          );
+          expect(rows.size).toBe(50);
+          expect(recency.size).toBe(50);
+          expect(rows.has("local:thread-0")).toBe(false);
+          expect(rows.has("local:thread-10")).toBe(true);
+          expect(rows.has("remote:thread-59")).toBe(true);
+          expect(
+            Option.isNone(
+              yield* cache.loadThread(EnvironmentId.make("local"), ThreadId.make("thread-0")),
+            ),
+          ).toBe(true);
+          const loaded = yield* cache.loadThread(
+            EnvironmentId.make("remote"),
+            ThreadId.make("thread-59"),
+          );
+          expect(Option.getOrThrow(loaded)).toEqual(cachedSnapshot("thread-59"));
+        }).pipe(Effect.provide(ConnectionStorage.layer));
+      }),
+  );
+
+  it.effect("refreshes recency on reads and saves without evicting the reopened thread", () =>
+    Effect.gen(function* () {
+      const { rows, recency } = threadCacheDatabase();
+      const env = EnvironmentId.make("local");
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        for (let i = 0; i < 50; i++) yield* cache.saveThread(env, cachedSnapshot(`thread-${i}`));
+        expect(Option.isSome(yield* cache.loadThread(env, ThreadId.make("thread-0")))).toBe(true);
+        yield* cache.saveThread(env, cachedSnapshot("thread-1"));
+        yield* cache.saveThread(env, cachedSnapshot("thread-50"));
+        expect(rows.size).toBe(50);
+        expect(recency.size).toBe(50);
+        expect(rows.has("local:thread-0")).toBe(true);
+        expect(rows.has("local:thread-1")).toBe(true);
+        expect(rows.has("local:thread-2")).toBe(false);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
+  );
+
+  it.effect("loads legacy string snapshots and prunes pre-existing oversized caches", () =>
+    Effect.gen(function* () {
+      const { rows, recency } = threadCacheDatabase();
+      const env = EnvironmentId.make("local");
+      yield* Effect.gen(function* () {
+        const cache = yield* Persistence.EnvironmentCacheStore;
+        yield* cache.saveThread(env, cachedSnapshot("legacy"));
+        const saved = rows.get("local:legacy");
+        recency.clear();
+        for (let i = 0; i < 60; i++) rows.set(`local:old-${i}`, saved);
+        const loaded = yield* cache.loadThread(env, ThreadId.make("legacy"));
+        expect(Option.getOrThrow(loaded)).toEqual(cachedSnapshot("legacy"));
+        expect(rows.size).toBeLessThanOrEqual(50);
+        expect(rows.get("local:legacy")).toBe(saved);
+        expect(recency.has("local:legacy")).toBe(true);
+        yield* cache.removeThread(env, ThreadId.make("legacy"));
+        expect(rows.has("local:legacy")).toBe(false);
+        expect(recency.has("local:legacy")).toBe(false);
+      }).pipe(Effect.provide(ConnectionStorage.layer));
+    }),
   );
 });
