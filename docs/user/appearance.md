@@ -38,7 +38,7 @@ Open **Custom CSS** in the theme editor for styling beyond palette colors. Custo
 
 - Use `.dark` or `:root:not(.dark)` to target one appearance.
 - Target `data-slot` and other `data-` attributes (such as `[data-chat-header]` or `[data-slot="button"]`) rather than class names, which change between releases.
-- External resource loading (`@import`, `image-set()`, and non-`data:`/`#id` `url()`) is blocked for security. Use a [background image](#background-image) for full-size images.
+- External resource loading (`@import`, `image-set()`, and non-`data:`/`#id` `url()`) is blocked for security. Use a [background](#background-image-or-video) for full-size images or video.
 - **Recovery**: If custom CSS hides something you need, run `t3 theme set t3-chat` on the server or press `Cmd+Option+A` / `Ctrl+Alt+A` to switch themes.
 
 ### Ask an agent
@@ -80,9 +80,17 @@ You can also use a minimal palette format—T3 Code generates the remaining toke
 
 Include an optional `css` string for [custom CSS](#custom-css). Write updates atomically (temp file + rename) so clients never read a partial file.
 
-### Background image
+### Background image or video
 
-Place a JPEG, PNG, or WebP file (up to 16 MB) next to a published theme file with the same base name (e.g. `nightfall.jpg` beside `nightfall.json`), or ask an agent to set one. Reference it in the theme's CSS:
+A published theme can have a JPEG, PNG, or WebP image (up to 16 MB) or a WebM or MP4 video (up to 64 MB) as its background. Ask an agent to set one, or run this on the server:
+
+```bash
+t3 theme set nightfall --background ~/Videos/loop.webm
+```
+
+T3 Code checks what the file holds, not only its name, and refuses anything else. A new background replaces the theme's last one. You can also place the file next to the published theme file with the same base name (e.g. `nightfall.webm` or `nightfall.jpg` beside `nightfall.json`).
+
+Reference an image in the theme's CSS:
 
 ```css
 [data-workspace-area="conversation"] {
@@ -90,4 +98,18 @@ Place a JPEG, PNG, or WebP file (up to 16 MB) next to a published theme file wit
 }
 ```
 
-Delete the image file to remove it.
+A video plays muted and looping behind the whole app. It pauses while the window is hidden or your system is set to reduce motion, and resumes when neither holds. It shows wherever the theme's CSS makes a surface transparent or translucent, and the CSS can restyle the video itself:
+
+```css
+[data-theme-background-video] {
+  filter: brightness(0.6);
+}
+[data-slot="sidebar-inset"] {
+  --background: transparent;
+}
+[data-slot="sidebar-inner"] {
+  background: color-mix(in oklab, var(--sidebar) 70%, transparent);
+}
+```
+
+Delete the background file to remove it.
