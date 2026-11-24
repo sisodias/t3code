@@ -216,6 +216,42 @@ describe("environment theme", () => {
     ),
   );
 
+  it.effect("serves a theme's live background page and skips one it may not load", () =>
+    withEnvironmentThemes(
+      {
+        "scene.json": encodeThemeFile({
+          ...NIGHTFALL_THEME,
+          backgroundPage: "https://scene.example/live?embed=1",
+        }),
+        "local.json": encodeThemeFile({
+          ...NIGHTFALL_THEME,
+          backgroundPage: "http://127.0.0.1:5173/scene",
+        }),
+        "plain-http.json": JSON.stringify({
+          ...NIGHTFALL_THEME,
+          backgroundPage: "http://scene.example/live",
+        }),
+        "script.json": JSON.stringify({
+          ...NIGHTFALL_THEME,
+          backgroundPage: "javascript:alert(1)",
+        }),
+        "credentials.json": JSON.stringify({
+          ...NIGHTFALL_THEME,
+          backgroundPage: "https://user:pass@scene.example/",
+        }),
+      },
+      Effect.gen(function* () {
+        assert.deepEqual(
+          (yield* currentThemes).map((theme) => [theme.id, theme.backgroundPage]),
+          [
+            ["local", "http://127.0.0.1:5173/scene"],
+            ["scene", "https://scene.example/live?embed=1"],
+          ],
+        );
+      }),
+    ),
+  );
+
   it.effect("publishes and selects a theme, and refuses unsafe CSS and unknown ids", () => {
     const selected: Array<{ readonly theme?: string; readonly appearance?: string }> = [];
     return withEnvironmentThemes(
