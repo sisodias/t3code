@@ -28,6 +28,7 @@ import {
   useState,
 } from "react";
 
+import { UsageBillingDates } from "./UsageBillingDates";
 import { ensureLocalApi } from "../../localApi";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
@@ -903,6 +904,7 @@ export function UsageLimitsPooled({
           <ManageUsageButton link={link} />
         </section>
       ))}
+      <UsageBillingDates presentations={presentations} now={now} />
       <LimitNotices notices={notices} />
     </div>
   );
