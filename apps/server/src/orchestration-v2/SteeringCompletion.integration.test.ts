@@ -4233,6 +4233,12 @@ it.effect(
         const compact = yield* send("compact", "/compact", "auto");
         assert.equal(compact.delivery, "queued");
         assert.match(compact.note ?? "", /\/compact/);
+        // Only the fresh send asked for its own turn. /compact waits for one too, and still holds
+        // the agent's later automatic send behind it, so the agent reads them in send order.
+        assert.equal(fresh.run.explicitQueue, true);
+        assert.isUndefined(compact.run.explicitQueue);
+        const afterCompact = yield* send("after-compact", "after compacting", "auto");
+        assert.equal(afterCompact.delivery, "queued");
         assert.lengthOf(started, 1);
         assert.deepEqual(steered, [toolSent("check this too")]);
       }).pipe(
@@ -4796,7 +4802,7 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const manager = yield* ThreadManagementService.ThreadManagementService;
       const threadId = yield* startFirstTurn;
-      const send = (text: string, mode: "auto" | "queue") =>
+      const send = (text: string, mode: "auto" | "queue", freshContext = false) =>
         manager.sendToThread({
           projectId: ProjectId.make(`project:${name}`),
           threadId,
@@ -4805,11 +4811,14 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
           text,
           attachments: [],
           mode,
+          ...(freshContext ? { freshContext: true } : {}),
           createdBy: "agent",
           creationSource: "mcp",
           senderThreadId: ThreadId.make("thread:sender"),
         });
-      const later = yield* send("later", "queue");
+      // A plain queue-mode send joins the running turn (no queue), so the message the agent
+      // explicitly queues as a later turn is a fresh-context one, which keeps its own turn.
+      const later = yield* send("later", "queue", true);
       const now = yield* send("now", "auto");
       yield* worker.drain();
 
