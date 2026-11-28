@@ -717,6 +717,33 @@ it.each(["new", "existing"] as const)(
   },
 );
 
+it("opens voice setup from the collapsed phone composer before requesting the microphone", async () => {
+  const thread = threadWithHistory("phone-voice", 1);
+  using _environment = installFakeEnvironment([thread]);
+  using microphone = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockRejectedValue(new Error("Voice setup must not open the microphone"));
+  await page.viewport(412, 915);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  (page.getByTestId("composer-editor").element() as HTMLElement).blur();
+  await expect.element(page.getByRole("button", { name: "Expand composer" })).toBeVisible();
+
+  const mic = page.getByRole("button", { name: "Start voice input", exact: true });
+  expect(mic.query()).not.toBeNull();
+  await userEvent.click(mic);
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/voice"));
+  expect(microphone).not.toHaveBeenCalled();
+});
+
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
   using _environment = installFakeEnvironment([thread]);
