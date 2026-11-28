@@ -268,6 +268,28 @@
           ]
         }
       ]
+    },
+    {
+      "name": "compact-composer-mic",
+      "branch": "siso/compact-composer-mic",
+      "base": "upstream",
+      "why": "Start dictation from the collapsed composer in a phone browser.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "browser",
+            "src/components/ChatView.browser.test.tsx",
+            "-t",
+            "opens voice setup from the collapsed phone composer"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
