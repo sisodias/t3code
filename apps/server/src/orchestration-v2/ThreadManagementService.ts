@@ -924,6 +924,12 @@ const make = Effect.gen(function* () {
         : input.mode === "queue" && !startsNewTurn
           ? "auto"
           : input.mode;
+    // Only a sender that asked for its own turn queues on purpose. /compact or /logout sent as
+    // auto or steer waits for its own turn too, but still holds an agent's later sends behind it.
+    const explicitQueue =
+      mode === "queue" &&
+      (input.mode === "queue" ||
+        (startsNewTurn && (input.mode === "steer" || input.mode === "restart")));
     const explicitSteer = mode === "steer" || mode === "restart";
     const missingSteeringTarget = explicitSteer && steerableRun === undefined;
     // A command receipt outlives its target turn. Dispatch validates and replays it.
@@ -987,7 +993,7 @@ const make = Effect.gen(function* () {
       ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
       dispatchMode,
       ...(mode === "auto" ? { deliveryIntent: "auto" } : {}),
-      ...(mode === "queue" ? { explicitQueue: true as const } : {}),
+      ...(explicitQueue ? { explicitQueue: true as const } : {}),
       createdBy: input.createdBy,
       creationSource: input.creationSource,
     });
