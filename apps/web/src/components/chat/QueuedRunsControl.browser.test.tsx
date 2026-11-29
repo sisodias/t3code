@@ -221,3 +221,32 @@ it("shows a queued code fragment with its first line's indentation", async () =>
   await expect.element(bubble).toBeVisible();
   expect(bubble.element().textContent).toBe(fragment);
 });
+
+it("explains the waiting status in the shared hover tooltip", async () => {
+  setup();
+  state.workflow = {
+    activeRun: { id: "run:active" },
+    canPromoteToSteer: true,
+    queuedRuns: [
+      {
+        run: { id: "run:queued", userMessageId: "message:queued" },
+        text: "Follow up",
+        attachments: [],
+      },
+    ],
+  };
+  await using screen = await renderUi(
+    <SharedTooltipProvider>
+      <QueuedRunsControl {...baseProps} />
+    </SharedTooltipProvider>,
+  );
+  using _timers = fakeTimers();
+
+  const status = screen.getByText("Queued", { exact: true });
+  expect(status.element().getAttribute("data-waiting-status")).toBe("true");
+  expect(page.getByText("Starts after the current turn.").query()).toBeNull();
+
+  await userEvent.hover(status);
+  await act(() => vi.advanceTimersByTime(600));
+  expect(page.getByText("Starts after the current turn.").element()).toBeVisible();
+});
