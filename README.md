@@ -14,6 +14,7 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | fleet: a Fleet button lists every machine's agents | `siso/fleet` (#6) | nightly | draft is the body of #6 |
 | fleet-doing: fleet rows say what each agent is doing | `siso/fleet-doing` (#7) | fleet | draft is the body of #7 |
 | Subscription billing dates in Usage | `siso/usage-billing-dates` | nightly | [upstream idea](https://github.com/pingdotgg/t3code/discussions/43760), [fork PR](https://github.com/sisodias/t3code/pull/8) |
+| safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 

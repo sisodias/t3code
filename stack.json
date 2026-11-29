@@ -290,6 +290,24 @@
           ]
         }
       ]
+    },
+    {
+      "name": "safeguard-fallback",
+      "branch": "siso/safeguard-fallback",
+      "base": "upstream",
+      "why": "Shaan, 29 Nov 2026: \"HALO keeps on hitting safeguards for some reason on its new prompt but it's really important we can't just leave it hanging ... make it so these guys auto-resolve\". When Claude's safeguards refuse a turn, T3 switches the thread to the safeguardFallbackModelSelection setting and sends the same message again, once.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/SafeguardFallback.integration.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
