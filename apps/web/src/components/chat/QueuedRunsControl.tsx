@@ -368,14 +368,12 @@ export function QueuedRunsControl({
                   </>
                 ) : null}
                 {!item.pending && !isEditing ? (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={<span className="px-1" data-waiting-status={item.status.queued} />}
-                    >
-                      {item.status.label}
-                    </TooltipTrigger>
-                    <TooltipPopup>{item.status.detail}</TooltipPopup>
-                  </Tooltip>
+                  <SharedTooltipTrigger
+                    render={<span className="px-1" data-waiting-status={item.status.queued} />}
+                    label={item.status.detail}
+                  >
+                    {item.status.label}
+                  </SharedTooltipTrigger>
                 ) : null}
                 {item.pending ? (
                   <span className="flex items-center gap-1 px-1">
