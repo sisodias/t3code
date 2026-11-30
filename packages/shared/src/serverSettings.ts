@@ -612,6 +612,9 @@ export function applyServerSettingsPatch(
     ...(patch.safeguardFallbackModelSelection !== undefined
       ? { safeguardFallbackModelSelection: patch.safeguardFallbackModelSelection }
       : {}),
+    ...(patch.limitFallbackModelSelection !== undefined
+      ? { limitFallbackModelSelection: patch.limitFallbackModelSelection }
+      : {}),
     ...(patch.speechPostProcessingModelSelection !== undefined
       ? { speechPostProcessingModelSelection: patch.speechPostProcessingModelSelection }
       : {}),
