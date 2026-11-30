@@ -355,9 +355,16 @@ def build_appimage(version, build_commit, kept, log, pnpm):
     glibc = host_glibc()
     if glibc:
         env["T3CODE_LINUX_GLIBC_CEILING"] = glibc
+    # The build stages the whole app, the AppImage and a .deb in TMPDIR. /tmp here is a RAM disk shared with
+    # every other job, and with under ~3 GB free `ar` fails mid-.deb and no AppImage is made, so stage on disk.
+    scratch = target.with_name(target.name + ".tmp")
+    shutil.rmtree(scratch, ignore_errors=True)
+    scratch.mkdir(parents=True)
+    env["TMPDIR"] = str(scratch)
     ok, _ = sh(log, "build appimage", [*pnpm, "exec", "node", "scripts/build-desktop-artifact.ts", "--platform", "linux",
                                        "--target", "AppImage", "--arch", "arm64", "--build-version", version,
                                        "--output-dir", str(staging)], LANE, 3600, env=env, tail=60)
+    shutil.rmtree(scratch, ignore_errors=True)
     images = sorted(staging.glob("*.AppImage"))
     if not ok or len(images) != 1:
         raise Stop("build_failed", f"the AppImage build failed ({len(images)} AppImage(s) made). The current build stays.")
