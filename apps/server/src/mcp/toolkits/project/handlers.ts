@@ -486,6 +486,10 @@ const launchesThread = McpToolAccess.startsThreads(
           : runtimeMode;
       if (!replaying) {
         const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
+        yield* OrchestrationMcp.requireSpawnCapacity(
+          providers.find((p) => p.instanceId === modelSelection.instanceId),
+          modelSelection.model,
+        );
         startedRuntimeMode = yield* resolveRuntimeMode(startedRuntimeMode, input.runtimeMode, {
           modelSelection,
           supportedRuntimeModes: providers.find(
