@@ -327,6 +327,25 @@
           ]
         }
       ]
+    },
+    {
+      "name": "spawn-quota-check",
+      "branch": "siso/spawn-quota-check",
+      "base": "upstream",
+      "why": "Reject exhausted plans before creating an agent. Driver-based requests skip spent candidates.",
+      "siso_only": true,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/mcp/toolkits/project/handlers.test.ts",
+            "src/mcp/OrchestratorMcpService.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
