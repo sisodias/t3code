@@ -1353,6 +1353,15 @@ it.effect("a client launches with the fallback for an exhausted default", () =>
         McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
       ),
     );
+    const rejected = yield* toolkit
+      .handle("t3_thread_launch", {
+        projectId,
+        title: "Explicit exhausted plan",
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" },
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+    expect(rejected.at(-1)?.result).toMatchObject({ code: "provider_unavailable" });
+    expect(launched).toHaveLength(0);
     const result = yield* toolkit
       .handle("t3_thread_launch", {
         projectId,
