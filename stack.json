@@ -308,6 +308,25 @@
           ]
         }
       ]
+    },
+    {
+      "name": "limit-fallback",
+      "branch": "siso/limit-fallback",
+      "base": "safeguard-fallback",
+      "why": "Shaan, 30 Nov 2026: \"make sure that never happens again ... Agent Zero is supposed to be helping me fucking orchestrate the whole fleet and run through my to-do list and tasks\". On 29 Nov HALO's delegated setup work died at once on claudeHalo's spent weekly limit. When a turn fails on its seat's 5-hour, weekly or usage limit, T3 switches the thread, delegated children included, to the limitFallbackModelSelection setting and sends the same message again, once.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/LimitFallback.integration.test.ts",
+            "src/orchestration-v2/SafeguardFallback.integration.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
