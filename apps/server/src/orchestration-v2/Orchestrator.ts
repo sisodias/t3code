@@ -1,4 +1,5 @@
 import type {
+  OrchestrationV2ProviderFailure,
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
@@ -240,7 +241,41 @@ import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
 
 /** Claude Code reports "API Error: <model>'s safeguards flagged this session/message". */
 const SAFEGUARD_REFUSAL = /safeguards flagged/i;
-const SAFEGUARD_FALLBACK_MESSAGE_PREFIX = "safeguard-fallback:";
+/** How a spent seat reads: Claude's "weekly limit" and "rate limit reached", Codex's "usage limit". */
+const USAGE_LIMIT_TEXT = /weekly limit|rate limit reached|usage limit/i;
+
+/** A failure that moves a thread to a configured model and sends its message again, once. */
+interface FailureFallback {
+  readonly setting: "safeguardFallbackModelSelection" | "limitFallbackModelSelection";
+  readonly name: string;
+  readonly matches: (failure: OrchestrationV2ProviderFailure, driver: string) => boolean;
+  readonly title: string;
+  readonly notice: (fallbackName: string) => string;
+}
+
+const FAILURE_FALLBACKS: ReadonlyArray<FailureFallback> = [
+  {
+    setting: "safeguardFallbackModelSelection",
+    name: "safeguard-fallback",
+    matches: (failure, driver) =>
+      driver === "claudeAgent" && SAFEGUARD_REFUSAL.test(failure.message),
+    title: "Switched model after a safeguard refusal",
+    notice: (fallbackName) =>
+      `Claude's safeguards refused this message. Switched to ${fallbackName} and sent it again.`,
+  },
+  {
+    setting: "limitFallbackModelSelection",
+    name: "limit-fallback",
+    matches: (failure) => failure.class === "usage_limit" || USAGE_LIMIT_TEXT.test(failure.message),
+    title: "Switched model after a usage limit",
+    notice: (fallbackName) =>
+      `This model's usage limit was reached. Switched to ${fallbackName} and sent it again.`,
+  },
+];
+
+/** A message a fallback sent again; it is never sent again by any fallback. */
+const isFallbackResend = (messageId: string) =>
+  FAILURE_FALLBACKS.some((fallback) => messageId.startsWith(`${fallback.name}:`));
 
 function modelDisplayName(selection: ModelSelection): string {
   for (const catalog of Object.values(BUNDLED_MODEL_MANIFEST.providers ?? {})) {
@@ -3870,21 +3905,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  // When Claude's safeguards refuse a turn, move the thread to the configured fallback model and
-  // send the same message again, once. The resend is marked by its message id, so it never falls
-  // back again, and a replayed run end finds the resend already there.
-  const fallBackFromSafeguardRefusal = Effect.fn("Orchestrator.fallBackFromSafeguardRefusal")(
+  // When a turn fails in a way a fallback covers (Claude's safeguards refusing it, or the seat's
+  // usage limit), move the thread to that fallback's configured model and send the same message
+  // again, once. The resend is marked by its message id, so it never falls back again, and a
+  // replayed run end finds the resend already there.
+  const fallBackFromFailure = Effect.fn("Orchestrator.fallBackFromFailure")(
     function* (threadId: ThreadId, runId: RunId) {
       const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
-      const fallback = settings.safeguardFallbackModelSelection;
-      if (fallback === null) return;
+      if (FAILURE_FALLBACKS.every((candidate) => settings[candidate.setting] === null)) return;
       const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "turnItems"], {
         turnItemRunIds: [runId],
       });
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (
         run === undefined ||
-        run.userMessageId.startsWith(SAFEGUARD_FALLBACK_MESSAGE_PREFIX) ||
+        isFallbackResend(run.userMessageId) ||
         latestExecutedRun(projection.runs)?.id !== run.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null
@@ -3892,9 +3927,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       const failureItem = latestRootProviderFailureItem(run, projection.turnItems);
-      if (failureItem === null || !SAFEGUARD_REFUSAL.test(failureItem.failure.message)) return;
-      const refusedBy = yield* Effect.option(providerAdapters.get(run.providerInstanceId));
-      if (Option.isNone(refusedBy) || refusedBy.value.driver !== "claudeAgent") return;
+      if (failureItem === null) return;
+      const failedOn = yield* Effect.option(providerAdapters.get(run.providerInstanceId));
+      if (Option.isNone(failedOn)) return;
+      const rule = FAILURE_FALLBACKS.find((candidate) =>
+        candidate.matches(failureItem.failure, failedOn.value.driver),
+      );
+      const fallback = rule === undefined ? null : settings[rule.setting];
+      if (rule === undefined || fallback === null) return;
       const current = projection.thread.modelSelection;
       if (current.instanceId === fallback.instanceId && current.model === fallback.model) return;
       if (
@@ -3907,7 +3947,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ) {
         return;
       }
-      const resendId = MessageId.make(`${SAFEGUARD_FALLBACK_MESSAGE_PREFIX}${run.id}`);
+      const resendId = MessageId.make(`${rule.name}:${run.id}`);
       const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
         messageIds: [run.userMessageId, resendId],
       });
@@ -3917,7 +3957,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
       yield* dispatchWithReceiptEffect({
         type: "thread.model-selection.set",
-        commandId: CommandId.make(`command:safeguard-fallback:select:${run.id}`),
+        commandId: CommandId.make(`command:${rule.name}:select:${run.id}`),
         threadId,
         modelSelection: fallback,
       });
@@ -3931,10 +3971,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: run.providerInstanceId,
           occurredAt: now,
           payload: {
-            id: idAllocator.derive.runSignalTurnItem({
-              runId: run.id,
-              signal: "safeguard-fallback",
-            }),
+            id: idAllocator.derive.runSignalTurnItem({ runId: run.id, signal: rule.name }),
             threadId,
             runId: run.id,
             nodeId: failureItem.nodeId,
@@ -3945,8 +3982,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ordinal: Math.max(0, ...projection.turnItems.map((item) => item.ordinal)) + 1,
             type: "system_notice" as const,
             status: "completed" as const,
-            title: "Switched model after a safeguard refusal",
-            message: `Claude's safeguards refused this message. Switched to ${modelDisplayName(fallback)} and sent it again.`,
+            title: rule.title,
+            message: rule.notice(modelDisplayName(fallback)),
             startedAt: now,
             completedAt: now,
             updatedAt: now,
@@ -3955,7 +3992,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
       yield* dispatchWithReceiptEffect({
         type: "message.dispatch",
-        commandId: CommandId.make(`command:safeguard-fallback:${run.id}`),
+        commandId: CommandId.make(`command:${rule.name}:${run.id}`),
         threadId,
         messageId: resendId,
         modelSelection: fallback,
@@ -3975,7 +4012,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     (effect, threadId, runId) =>
       effect.pipe(
         Effect.catchCause((cause) =>
-          Effect.logWarning("Failed to fall back after a safeguard refusal", {
+          Effect.logWarning("Failed to fall back to another model after a failed turn", {
             threadId,
             runId,
             cause,
@@ -17983,7 +18020,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
         if (run.status === "failed") {
-          yield* threadDispatch.withLock(threadId, fallBackFromSafeguardRefusal(threadId, run.id));
+          yield* threadDispatch.withLock(threadId, fallBackFromFailure(threadId, run.id));
         }
       }
       yield* updateDelegatedParentTask(threadId, run.id);
