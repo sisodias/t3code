@@ -4023,6 +4023,22 @@ describe("OrchestratorMcpService provider resolution", () => {
             candidateDriver: driver,
           },
           {
+            name: "exhausted-explicit",
+            inheritedEnabled: true,
+            peerEnabled: true,
+            explicit: true,
+            selectedInstanceId: null,
+            candidateDriver: driver,
+          },
+          {
+            name: "exhausted-driver-first",
+            inheritedEnabled: true,
+            peerEnabled: true,
+            explicit: false,
+            selectedInstanceId: codexAltInstanceId,
+            candidateDriver: driver,
+          },
+          {
             name: "explicit-healthy",
             inheritedEnabled: true,
             peerEnabled: true,
@@ -4069,12 +4085,29 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             ServerSettings.layerTest(),
             providerRegistryLayer([
-              providerSnapshot({
-                instanceId: codexInstanceId,
-                driver,
-                model: "gpt-5.4",
-                enabled: testCase.inheritedEnabled,
-              }),
+              {
+                ...providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver,
+                  model: "gpt-5.4",
+                  enabled: testCase.inheritedEnabled,
+                }),
+                ...(testCase.name.startsWith("exhausted-")
+                  ? {
+                      usageLimits: {
+                        checkedAt: "2026-01-01T00:00:00Z",
+                        windows: [
+                          {
+                            id: "primary",
+                            kind: "session" as const,
+                            label: "Session",
+                            usedPercent: 100,
+                          },
+                        ],
+                      },
+                    }
+                  : {}),
+              },
               providerSnapshot({
                 instanceId: codexAltInstanceId,
                 driver: testCase.candidateDriver,
