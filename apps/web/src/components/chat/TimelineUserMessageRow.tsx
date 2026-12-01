@@ -101,6 +101,7 @@ import {
   userMessageFileLabel,
 } from "./TimelineUserMessageRow.logic";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { steerMarkerLabel } from "./deliveryLabels";
 
 // Drawn inside the media so dark screenshots keep an edge on the dark background.
 const MEDIA_EDGE_CLASS_NAME =
@@ -1204,6 +1205,7 @@ function UserMessageIntentMarker({
   readonly unread: boolean;
 }) {
   const gt = useGT();
+  const marker = steerMarkerLabel({ intent, unread }, gt);
   return (
     <SharedTooltipTrigger
       render={
@@ -1212,20 +1214,10 @@ function UserMessageIntentMarker({
           data-user-message-intent={intent}
         />
       }
-      label={
-        unread
-          ? gt(
-              "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
-            )
-          : intent === "promoted_queued_to_steer"
-            ? gt("Originally queued, then promoted to steer the active turn")
-            : gt("Steered the active turn")
-      }
+      label={marker.detail}
     >
       <Redo2Icon aria-hidden="true" className="size-3" />
-      {unread
-        ? gt("Steer · waiting to be read")
-        : gt("Steer", { $context: "noun, a message that steers the running turn" })}
+      {marker.label}
     </SharedTooltipTrigger>
   );
 }
