@@ -898,8 +898,29 @@ def cmd_idle(args):
     return 1 if runs else 0
 
 
+ALREADY_ARMED = "already armed for this build"  # t3-siso-update reads this marker
+
+
+def armed_to():
+    """The --to the armed unit runs with, from its ExecStart, or None."""
+    shown = subprocess.run(["systemctl", "--user", "show", UNIT, "-p", "ExecStart"], capture_output=True, text=True)
+    found = re.search(r"\s--to\s+(\S+)", shown.stdout)
+    return found.group(1) if found else None
+
+
+def same_build(armed, wanted):
+    if not armed or not wanted:
+        return False
+    if armed.startswith("/") and wanted.startswith("/"):
+        return os.path.realpath(armed) == os.path.realpath(wanted)
+    return armed == wanted
+
+
 def cmd_arm(args):
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0:
+        if same_build(armed_to(), args.to):
+            print(f"{UNIT} is {ALREADY_ARMED}: {args.to}")
+            return 0
         sys.exit(f"{UNIT} is already armed: systemctl --user status {UNIT}")
     subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
     script = str(Path(__file__).resolve())

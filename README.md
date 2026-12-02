@@ -46,6 +46,8 @@ Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own up
 
 A run is skipped when the same nightly and patch tips have already been built, or have already failed. `run --force` overrides that.
 
+A repeat run on a build already shipped (built, its tag on the fork at the same commit, the switch already armed for it) ends ok and sends no message.
+
 ## Exit codes
 
 | Code | Meaning |

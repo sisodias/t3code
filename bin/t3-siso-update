@@ -47,6 +47,7 @@ STATE = HOME / ".local/state/t3-siso-update"
 UNIT = "t3-siso-update"
 WORK = "siso-update/"  # local branch prefix in the build lane
 SWITCH_TOOL = TOOLS / "bin/t3-switch-when-idle"
+ALREADY_ARMED = "already armed for this build"  # what t3-switch-when-idle arm prints for a repeat arm
 T3_CLI = HOME / ".t3/bin/t3"
 NIGHTLY = re.compile(r"^v(\d+\.\d+\.\d+)-nightly\.(\d{8})\.(\d+)$")
 
@@ -380,6 +381,15 @@ def build_appimage(version, build_commit, kept, log, pnpm):
     return image, digest
 
 
+def fork_tag_commit(remote, tag):
+    """The commit the fork's tag points at (peeled), or None when the fork has no such tag."""
+    for pattern in (f"refs/tags/{tag}^{{}}", f"refs/tags/{tag}"):
+        words = git("ls-remote", remote, pattern, check=False).stdout.split()
+        if words:
+            return words[0]
+    return None
+
+
 def push(nightly, nightly_commit, build_commit, version, kept, dropped, log):
     remote = STACK["fork"]["remote"]
     failures = []
@@ -395,6 +405,11 @@ def push(nightly, nightly_commit, build_commit, version, kept, dropped, log):
     git("tag", "-f", "-a", "-m", f"SISO build of {nightly}: " + ", ".join(p["name"] for p in kept), tag, build_commit)
     for refspec in (f"+{build_commit}:refs/heads/{STACK['fork']['build_branch']}", f"refs/tags/{tag}:refs/tags/{tag}"):
         if git("push", remote, refspec, check=False, log=log).returncode != 0:
+            # A repeat run re-creates the annotated tag, so its push is rejected when the fork already has it.
+            # The fork's tag at this same build commit is the result this push wanted.
+            if refspec.startswith("refs/tags/") and fork_tag_commit(remote, tag) == build_commit:
+                log("push", f"tag {tag} already on the fork at this commit ({build_commit[:12]})")
+                continue
             failures.append(refspec)
     # The fork's main follows upstream so the fork's PRs show only their own commits. Fast-forward only.
     main = remote_tip("main")
@@ -488,6 +503,7 @@ def cmd_run(args):
         result["build_commit"] = build_commit
         log("build", f"build commit {build_commit[:12]}: {nightly} + " + ", ".join(p["name"] for p in kept))
         found = existing_build(version, build_commit)
+        repeat = False  # this build was already shipped and armed by an earlier run
         if found:
             image, digest = found
             log("build", f"already built and tested: {image} (sha256 {digest[:12]})")
@@ -520,11 +536,15 @@ def cmd_run(args):
             log("switch", f"t3-switch-when-idle arm -> {done.returncode}: {(done.stdout + done.stderr).strip()[:300]}")
             if done.returncode != 0:
                 raise Stop("switch_failed", summary + " The switch was not armed: " + (done.stderr or done.stdout).strip()[:300])
+            repeat = bool(found) and not push_failures and ALREADY_ARMED in done.stdout
             summary += " The switch is armed: T3 swaps to it once idle (t3-switch-when-idle reports the result)."
+        if repeat:
+            # The first run for this build already told the thread; a repeat offer of the same nightly ends quietly.
+            summary = f"repeat run: {nightly} build {build_commit[:12]} is already built, pushed and armed; nothing new"
         log("done", summary)
         result.update(outcome="ok", message=summary)
         state["built_nightly_commit"] = nightly_commit
-        if not args.no_switch:
+        if not args.no_switch and not repeat:
             notify(summary, log, args.wake)
         return EXIT["ok"]
     except Stop as stop:
