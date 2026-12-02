@@ -8918,6 +8918,74 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
     }),
   );
 
+  it.effect("puts a delegated child in the project its request names", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("delegate-other-project-parent");
+      const projectId = ProjectId.make("delegate-scratch-project");
+      const otherProjectId = ProjectId.make("delegate-other-project");
+      for (const [id, workspaceRoot] of [
+        [projectId, "/workspace/scratch"],
+        [otherProjectId, "/workspace/other"],
+      ] as const) {
+        yield* seedProject({
+          projectId: id,
+          title: id,
+          workspaceRoot,
+          defaultModelSelection: null,
+          createdAt: "2026-09-07T00:00:00.000Z",
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("delegate-other-project-create"),
+        threadId,
+        projectId,
+        title: "Scratch parent",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/workspace/scratch/task",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("delegate-other-project-message"),
+        threadId,
+        messageId: MessageId.make("delegate-other-project-message"),
+        text: "Delegate into the other repository.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      const parentRun = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      yield* orchestrator.dispatch({
+        type: "delegated_task.request",
+        createdBy: "agent",
+        creationSource: "mcp",
+        commandId: CommandId.make("delegate-other-project-request"),
+        parentThreadId: threadId,
+        parentRunId: parentRun.id,
+        parentNodeId: parentRun.rootNodeId!,
+        task: "Fix the bug in the other repository.",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+        projectId: otherProjectId,
+      });
+      const childThreadId = (yield* orchestrator.getThreadProjection(threadId)).subagents[0]!
+        .childThreadId!;
+      const child = (yield* orchestrator.getThreadProjection(childThreadId)).thread;
+      assert.equal(child.projectId, otherProjectId);
+      assert.isNull(child.worktreePath);
+    }),
+  );
+
   it.effect("rejects archiving an idle parent until its delegated child completes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;

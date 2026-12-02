@@ -3029,14 +3029,19 @@ const make = Effect.gen(function* () {
           : readTask(scope, taskId, false, true);
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
-      if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
-      ) {
-        return yield* failure(
-          "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
-        );
+      const otherProjectId =
+        input.target?.projectId !== undefined && input.target.projectId !== parent.thread.projectId
+          ? input.target.projectId
+          : undefined;
+      if (otherProjectId !== undefined) {
+        // The parent's folder is in another project, so the child needs its own checkout there.
+        if (input.isolation !== "worktree") {
+          return yield* failure(
+            "invalid_request",
+            'A task in another project needs its own checkout there: pass isolation "worktree" with target.projectId.',
+          );
+        }
+        yield* requireProject(otherProjectId);
       }
       const parentRun =
         ThreadManagementService.latestActiveRun(parent) ??
@@ -3076,7 +3081,21 @@ const make = Effect.gen(function* () {
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
-      if (
+      if (otherProjectId !== undefined && !isRetryOfAcceptedDelegation) {
+        if (yield* threadLaunch.isNonGitProject(otherProjectId)) {
+          const repositories = yield* threadLaunch
+            .childWorktreeRepositories({ projectId: otherProjectId, parentWorktreePath: null })
+            .pipe(Effect.mapError((error) => failure("invalid_request", error.detail)));
+          workspaceStrategy = {
+            type: "worktree",
+            baseRef: "HEAD",
+            ...(repositories === undefined ? {} : { repositories }),
+          };
+        } else {
+          // Like a scheduled task, the child starts from the project's default branch.
+          workspaceStrategy = yield* scheduledTaskWorkspaceStrategy(false, otherProjectId);
+        }
+      } else if (
         input.isolation === "worktree" &&
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
@@ -3090,7 +3109,7 @@ const make = Effect.gen(function* () {
             Effect.mapError((error) =>
               failure(
                 "invalid_request",
-                `${error.detail} Use isolation "shared" to work in the parent's folder.`,
+                `${error.detail} Use isolation "shared" to work in the parent's folder, or pass target.projectId for a worktree of another project.`,
               ),
             ),
           );
@@ -3168,6 +3187,7 @@ const make = Effect.gen(function* () {
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(otherProjectId === undefined ? {} : { projectId: otherProjectId }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.

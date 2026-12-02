@@ -1906,9 +1906,15 @@ const make = Effect.gen(function* () {
       const repositories = parentFolder?.repositories.map((repository) => ({
         path: repository.repositoryPath,
       }));
-      yield* TaskFolders.requireSomeRepository(
-        yield* taskFolders.plan({ projectId: input.projectId, repositories }),
-      );
+      const plan = yield* taskFolders.plan({ projectId: input.projectId, repositories });
+      if (plan === null) {
+        return yield* new TaskFolderError({
+          operation: "plan",
+          detail:
+            "The project folder is not a Git repository and tracks none, so a worktree has nothing to check out.",
+        });
+      }
+      yield* TaskFolders.requireSomeRepository(plan);
       return repositories;
     });
 

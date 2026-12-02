@@ -4436,6 +4436,25 @@ it.effect(
     }),
 );
 
+// Without this, the child starts and its preparation fails running Git in the plain folder.
+it.effect("refuses a worktree child in a plain folder with no repository to check out", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness({
+      taskFolders: Layer.mock(TaskFolders.TaskFolders)({
+        find: () => Effect.succeed(null),
+        plan: () => Effect.succeed(null),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const refused = yield* launches
+        .childWorktreeRepositories({ projectId, parentWorktreePath: null })
+        .pipe(Effect.flip);
+      assert.include(refused.detail, "is not a Git repository");
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
 it.effect("leaves uncertain Git detection failures to workspace preparation", () =>
   Effect.gen(function* () {
     const harness = makeHarness({

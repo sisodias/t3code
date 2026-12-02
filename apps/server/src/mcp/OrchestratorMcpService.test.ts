@@ -3065,6 +3065,149 @@ describe("OrchestratorMcpService provider resolution", () => {
       ),
   );
 
+  // A thread in Scratch (a plain folder) delegates a child into a fresh worktree of another
+  // local project that is a Git repository.
+  it.live("delegates a worktree child from a non-Git project into another local project", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const scratchRoot = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-scratch-" }),
+      );
+      const repoRoot = yield* fileSystem.realPath(
+        yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-mcp-delegate-other-" }),
+      );
+      for (const args of [
+        ["init", "-b", "main"],
+        ["config", "user.email", "delegate@example.test"],
+        ["config", "user.name", "Delegate"],
+        ["commit", "--allow-empty", "-m", "main"],
+      ]) {
+        yield* git.execute({ operation: "delegate-other-project-test", cwd: repoRoot, args });
+      }
+      const otherProjectId = ProjectId.make("mcp:other-project");
+      const commands: Array<unknown> = [];
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        origin: "app_owned",
+        childThreadId,
+        providerInstanceId: codexInstanceId,
+        model: "gpt-5.4",
+        status: "running",
+        result: null,
+      };
+      const dependencies = Layer.mergeAll(
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: (threadId) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? (() => {
+                    const parent = parentProjection(commands.length > 0 ? [task] : []);
+                    return {
+                      ...parent,
+                      thread: {
+                        ...parent.thread,
+                        worktreePath: `${scratchRoot}/task`,
+                        branch: null,
+                      },
+                    } as OrchestrationV2ThreadProjection;
+                  })()
+                : childProjection,
+            ),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              commands.push(command);
+              return {
+                sequence: 1,
+                storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+              } as never;
+            }),
+        }),
+        ServerSettings.layerTest(),
+        providerRegistryLayer([
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+        ]),
+        adapterRegistryLayer([codexInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({
+          getById: (id) =>
+            Effect.succeedSome(
+              (id === otherProjectId
+                ? { id, title: "other", workspaceRoot: repoRoot }
+                : { id, title: "Scratch", workspaceRoot: scratchRoot }) as never,
+            ),
+        }),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        Layer.mock(ThreadLaunchService.ThreadLaunchService)({
+          isNonGitProject: (id) => Effect.succeed(id === projectId),
+        }),
+        Layer.succeed(GitVcsDriver.GitVcsDriver, git),
+      );
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        // Naming this environment, as the old refusal suggested, must not change the answer.
+        for (const environmentId of [undefined, scope.environmentId]) {
+          const result = yield* service
+            .delegateTask(scope, {
+              task: "Fix the bug in the other repository.",
+              isolation: "worktree",
+              target: {
+                projectId: otherProjectId,
+                ...(environmentId === undefined ? {} : { environmentId }),
+              },
+              mode: "async",
+              clientRequestId: `worktree-other-project-${environmentId ?? "local"}`,
+            })
+            .pipe(Effect.result);
+          assert.isTrue(
+            Result.isSuccess(result),
+            `delegation into another project was refused: ${Result.isFailure(result) ? result.failure.message : ""}`,
+          );
+        }
+        assert.lengthOf(commands, 2);
+        for (const command of commands) {
+          assert.deepInclude(command as object, {
+            projectId: otherProjectId,
+            workspaceStrategy: { type: "worktree", baseRef: "main", startFromOrigin: true },
+          });
+        }
+
+        // Shared isolation would put the child in the other project's main checkout.
+        const shared = yield* service
+          .delegateTask(scope, {
+            task: "Fix the bug in the other repository.",
+            target: { projectId: otherProjectId },
+            mode: "async",
+            clientRequestId: "shared-other-project",
+          })
+          .pipe(Effect.flip);
+        assert.equal(shared.code, "invalid_request");
+        assert.include(shared.message, 'isolation "worktree"');
+      }).pipe(Effect.provide(OrchestratorMcpService.layer.pipe(Layer.provide(dependencies))));
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          GitVcsDriver.layer.pipe(
+            Layer.provideMerge(
+              ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-delegate-other-" }),
+            ),
+            Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+        ),
+      ),
+      Effect.scoped,
+    ),
+  );
+
   it.effect("rejects delegation to a provider without a registered adapter", () =>
     Effect.gen(function* () {
       const forkOnlyInstanceId = ProviderInstanceId.make("forkOnly");
