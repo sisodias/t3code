@@ -106,6 +106,7 @@ import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 
 const layerOfflineHttpClient = Layer.succeed(
   HttpClient.HttpClient,

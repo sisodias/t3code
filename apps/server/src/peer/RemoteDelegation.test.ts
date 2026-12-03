@@ -752,7 +752,9 @@ const boxToolkitLayer = (thread: BoxThread) => {
   );
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
-    McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadToolkit.pipe(
+      Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
+    ),
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer),
