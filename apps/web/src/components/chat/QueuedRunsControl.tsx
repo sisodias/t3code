@@ -55,6 +55,7 @@ import { GuestMessageName } from "./guestMessageStyle";
 import { TimelineRowTimestamp } from "./TimelineRowParts";
 import { FoldedMessageHeader, useScheduledTaskTitle } from "./TimelineUserMessageRow";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
+import { waitingMessageStatus } from "./deliveryLabels";
 
 export interface EditQueuedRunRequest {
   readonly runId: RunId;
@@ -152,6 +153,7 @@ export function QueuedRunsControl({
       messageId: run.userMessageId,
       freshContext: run.freshContext === true,
       stopBlocksPromotion: queued[serverIndex]!.stopBlocksPromotion,
+      status: waitingMessageStatus(run, messages),
       serverIndex,
       text,
       // A guest's message keeps the guest's words; the owner can cancel it, not rewrite it.
@@ -174,6 +176,7 @@ export function QueuedRunsControl({
       messageId: null,
       freshContext: false,
       stopBlocksPromotion: false,
+      status: waitingMessageStatus(undefined, messages),
       serverIndex: null,
       text: message.text,
       editable: true,
@@ -300,7 +303,11 @@ export function QueuedRunsControl({
           return (
             <li
               key={item.key}
-              aria-label={gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`}
+              aria-label={
+                item.status.queued
+                  ? gt`Queued message ${{ position: position + 1 }} of ${{ total: items.length }}, not sent`
+                  : gt`Message ${{ position: position + 1 }} of ${{ total: items.length }}. ${{ detail: item.status.detail }}`
+              }
               aria-posinset={position + 1}
               aria-setsize={items.length}
               aria-current={isEditing ? "true" : undefined}
@@ -353,6 +360,14 @@ export function QueuedRunsControl({
                       </Button>
                     </SharedTooltipTrigger>
                   </>
+                ) : null}
+                {!item.pending && !isEditing ? (
+                  <SharedTooltipTrigger
+                    render={<span className="px-1" data-waiting-status={item.status.queued} />}
+                    label={item.status.detail}
+                  >
+                    {item.status.label}
+                  </SharedTooltipTrigger>
                 ) : null}
                 {item.pending ? (
                   <span className="flex items-center gap-1 px-1">
