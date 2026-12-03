@@ -366,6 +366,56 @@
           ]
         }
       ]
+    },
+    {
+      "name": "thread-move",
+      "branch": "siso/thread-move",
+      "base": "upstream",
+      "why": "Shaan via Agent Zero, 3 Dec 2026: threads organised into the HALO projects and home renovations moved into a new \"SISO personal\" project. t3_thread_move lets agents move a thread between projects; by default it keeps the thread's folder (so its agent keeps its memory) and it refuses a working thread, as the menu does.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/mcp/toolkits/thread/core.test.ts",
+            "src/provider/AgentContextBudget.test.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/runtimeLayer.test.ts",
+            "-t",
+            "keeps a moved thread in its folder"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "project-board",
+      "branch": "siso/project-board",
+      "base": "one-list",
+      "why": "Shaan via Agent Zero, 3 Dec 2026: one page of cards, one each for ERIC, HALO, SISO, SISO personal and the rest, each showing its working and waiting threads; clicking a card shows that project's active threads in the existing sidebar (\"same component same everything\"). Cards are the pinned projects plus \"Everything else\".",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "unit",
+            "src/components/projectBoard/projectBoard.logic.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
