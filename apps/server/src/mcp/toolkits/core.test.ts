@@ -76,9 +76,7 @@ const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
 
 const threadToolkitWith = (
-  workspace: Parameters<
-    ReturnType<typeof Layer.mock<ThreadWorkspaceService.ThreadWorkspaceService>>
-  >[0],
+  workspace: Partial<ThreadWorkspaceService.ThreadWorkspaceService["Service"]>,
 ) =>
   McpHttpServer.layerThreadToolkit.pipe(
     Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)(workspace)),
