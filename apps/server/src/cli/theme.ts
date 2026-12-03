@@ -30,6 +30,8 @@ import {
   MAX_THEME_FILE_BYTES,
   readPublishedThemes,
   readThemeFileGuarded,
+  stageThemeBackground,
+  ThemeBackgroundRefusedError,
 } from "../environmentTheme.ts";
 import { expandHomePath, resolveBaseDir } from "../os-jank.ts";
 import { isProcessAlive, readPersistedServerRuntimeState } from "../serverRuntimeState.ts";
@@ -457,7 +459,7 @@ const publishThemeFile = Effect.fn(function* (input: {
     Effect.onError(() => revert),
   );
 
-  return { themeId, revert, cleanup };
+  return { themeId, revert, cleanup, whileLocked };
 });
 
 /** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
@@ -470,6 +472,12 @@ const themeSetCommand = Command.make("set", {
   baseDir: baseDirFlag,
   id: Flag.String("id").pipe(
     Flag.withDescription("Theme id to publish a file under, instead of its filename."),
+    Flag.optional,
+  ),
+  background: Flag.String("background").pipe(
+    Flag.withDescription(
+      "A JPEG, PNG, or WebP image up to 16 MB, or a WebM or MP4 video up to 64 MB, to copy beside a published theme as its background. It replaces the theme's previous background.",
+    ),
     Flag.optional,
   ),
   theme: Argument.String("theme").pipe(
@@ -512,6 +520,7 @@ const themeSetCommand = Command.make("set", {
       let themeId: string;
       let revertPublish: Effect.Effect<void> = Effect.void;
       let cleanupPublish: Effect.Effect<void> = Effect.void;
+      let whileLocked: ((rollback: Effect.Effect<void>) => Effect.Effect<void>) | undefined;
       if (targetIsFile) {
         yield* readSettingsObject(paths.settingsPath);
         const published = yield* publishThemeFile({
@@ -522,6 +531,7 @@ const themeSetCommand = Command.make("set", {
         themeId = published.themeId;
         revertPublish = published.revert;
         cleanupPublish = published.cleanup;
+        whileLocked = published.whileLocked;
       } else if (looksLikePath) {
         return yield* new ThemeFileUnreadableError({ filePath: target });
       } else if (Option.isSome(flags.id)) {
@@ -536,15 +546,44 @@ const themeSetCommand = Command.make("set", {
         return yield* new ThemeIdInvalidError({ themeId: target });
       }
 
+      let revertBackground: Effect.Effect<void> = Effect.void;
+      let commitBackground: Effect.Effect<void> = Effect.void;
+      let backgroundNote: string | undefined;
+      if (Option.isSome(flags.background)) {
+        const path = yield* Path.Path;
+        const sourcePath = path.resolve(yield* expandHomePath(flags.background.value.trim()));
+        const published =
+          targetIsFile ||
+          (yield* readPublishedThemes(paths.themesDir)).some((theme) => theme.id === themeId);
+        if (!published) {
+          return yield* new ThemeBackgroundRefusedError({
+            filePath: sourcePath,
+            problem: `cannot go behind "${themeId}", which this machine does not publish. Publish a theme file to give it a background.`,
+          });
+        }
+        // A background is written under the publish lock too; a published file already holds it.
+        const guard = whileLocked ?? (yield* acquireThemePublishLock(paths.themesDir, themeId));
+        const staged = yield* stageThemeBackground({
+          themesDir: paths.themesDir,
+          themeId,
+          sourcePath,
+        }).pipe(Effect.onError(() => revertPublish));
+        revertBackground = guard(staged.revert);
+        commitBackground = staged.commit;
+        backgroundNote = `Its background is the ${staged.kind} ${sourcePath}.\n`;
+      }
+
       yield* writeDefaultTheme({ settingsPath: paths.settingsPath, themeId }).pipe(
-        Effect.onError(() => revertPublish),
+        Effect.onError(() => revertBackground.pipe(Effect.andThen(revertPublish))),
       );
       yield* cleanupPublish;
+      yield* commitBackground;
       yield* Console.log(
         targetIsFile
           ? `Published ${target} as "${themeId}" and set it as the environment theme.\n`
           : `Environment theme set to "${themeId}" in ${paths.settingsPath}.\n`,
       );
+      if (backgroundNote !== undefined) yield* Console.log(backgroundNote);
     }).pipe(Effect.scoped),
   ),
 );
