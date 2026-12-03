@@ -29,6 +29,7 @@ import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
@@ -64,6 +65,27 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
 })
   .annotate(Tool.Title, "Organize a thread")
   .annotate(Tool.Strict, true)
+  .annotate(Tool.Destructive, true);
+
+const ThreadMoveTool = Tool.make("t3_thread_move", {
+  description:
+    "Move a thread to another project, as the thread menu's Move does. `folder`: keep (default) leaves it working in its current folder, so its agent keeps its memory; project_root moves it into the project's folder. Refused while the thread is working. Project ids come from `t3_project_list`.",
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    threadId: ThreadId,
+    projectId: ProjectId,
+    folder: Schema.optional(Schema.Literals(["keep", "project_root"])),
+  }),
+  success: Schema.Struct({ projectId: ProjectId, cwd: Schema.String }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ThreadWorkspaceService.ThreadWorkspaceService,
+  ],
+})
+  .annotate(Tool.Title, "Move a thread to another project")
   .annotate(Tool.Destructive, true);
 
 const commandTool = {
@@ -262,6 +284,7 @@ export const ThreadToolkit = Toolkit.make(
   ThreadConfigureTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
+  ThreadMoveTool,
   PendingRequestTool,
   QueueTool,
   SubmitOutputTool,
