@@ -3519,11 +3519,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               threads: listedThreads,
               delegatedUnderParent,
             })}
-            onOpenCard={(keys) => {
+            onOpenCard={(card) => {
               // The board mounts no thread rows, so the open thread's reveal never
               // settles and would widen the chosen project back to all projects.
               completeSidebarRouteReveal(routeReveal);
-              setProjectScopeKeys(keys);
+              setProjectScopeKeys(card.scopeKeys);
+              if (card.group !== null) {
+                void router.navigate({
+                  to: "/house/$environmentId/$projectId",
+                  params: { environmentId: card.group.environmentId, projectId: card.group.id },
+                });
+              }
             }}
             onOpenThread={(thread) =>
               void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))

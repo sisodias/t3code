@@ -116,7 +116,7 @@ const statusLook = (thread: FleetThread, gt: Gt) =>
     ? activityLook(thread.activity, gt)
     : attentionLook(thread.attention, gt);
 
-function StatusChip({ thread }: { readonly thread: FleetThread }) {
+export function StatusChip({ thread }: { readonly thread: FleetThread }) {
   const gt = useGT();
   const look = statusLook(thread, gt);
   return (
@@ -154,7 +154,7 @@ function useOpenFleetThread(reachById: ReadonlyMap<EnvironmentId, FleetReach>, c
   };
 }
 
-function ThreadMeta({
+export function ThreadMeta({
   thread,
   machineLabel,
   nowMs,
@@ -176,7 +176,7 @@ function ThreadMeta({
 }
 
 /** What the agent is doing or last said, or why it stopped; the whole note is in its chat. */
-function ThreadLine({
+export function ThreadLine({
   thread,
   reach,
   nowMs,
