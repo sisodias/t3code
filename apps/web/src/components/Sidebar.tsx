@@ -243,6 +243,7 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  completeSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -3486,7 +3487,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               threads: listedThreads,
               delegatedUnderParent,
             })}
-            onOpenCard={setProjectScopeKeys}
+            onOpenCard={(keys) => {
+              // The board mounts no thread rows, so the open thread's reveal never
+              // settles and would widen the chosen project back to all projects.
+              completeSidebarRouteReveal(routeReveal);
+              setProjectScopeKeys(keys);
+            }}
             onOpenThread={(thread) =>
               void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
             }
