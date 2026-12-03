@@ -2,21 +2,22 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { SendIcon, WorkflowIcon } from "lucide-react";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { isElectron } from "../../env";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { newMessageId } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
 import { projectEnvironment } from "../../state/projects";
-import { threadEnvironment } from "../../state/threads";
+import { threadEnvironment, threadFamilies } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import ChatMarkdown from "../ChatMarkdown";
@@ -33,9 +34,13 @@ import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import {
   FLEET_FILE_PATH,
+  HOUSE_RECENT_MS,
+  type HouseLead,
+  houseLeads,
   houseOfProject,
+  openRecordRows,
   parseHouseFleet,
-  resolveHouseLead,
+  recentHouseThreads,
   selectHouseThreads,
 } from "./houseBoard.logic";
 
@@ -207,7 +212,66 @@ function AgentCard({
   );
 }
 
-/** A house's agents as a tree under its lead, beside the lead's task record. */
+/** Keeps the families of these threads loaded, so idle and finished helpers have rows. */
+function useHouseFamilies(environmentId: EnvironmentId, threadIds: ReadonlyArray<string>) {
+  const key = threadIds.toSorted().join("\n");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- holds the house's thread families in the thread family registry while the board is open
+  useEffect(() => {
+    if (key === "") return;
+    const releases = key
+      .split("\n")
+      .map((threadId) =>
+        threadFamilies.mount(appAtomRegistry, environmentId, threadId as ThreadId),
+      );
+    return () => {
+      for (const release of releases) release();
+    };
+  }, [environmentId, key]);
+}
+
+/** One lead's task record, cut to its open rows. */
+function LeadRecord({
+  lead,
+  environmentId,
+  cwd,
+}: {
+  readonly lead: HouseLead;
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+}) {
+  const gt = useGT();
+  const file = useHostFile(environmentId, cwd, lead.record);
+  const rows = file.contents === null ? null : openRecordRows(file.contents);
+  return (
+    <section className="flex flex-col gap-1.5" data-house-lead={lead.name}>
+      <h3 className="flex items-baseline gap-2 text-sm font-medium text-foreground">
+        <span className="min-w-0 truncate">{lead.name}</span>
+        {rows === null ? null : (
+          <span className="shrink-0 text-xs font-normal text-muted-foreground">
+            {gt`${{ open: rows.open }} open of ${{ total: rows.total }}`}
+          </span>
+        )}
+      </h3>
+      {rows !== null && rows.open > 0 ? (
+        <ChatMarkdown cwd={cwd} environmentId={environmentId} text={rows.markdown} />
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {file.loading
+            ? gt`Loading the task record…`
+            : lead.record === null
+              ? gt`No task record in fleet.json.`
+              : file.contents === null
+                ? gt`No task record at ${{ path: lead.record }} yet.`
+                : rows === null
+                  ? gt`The record has no task table.`
+                  : gt`Nothing open.`}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** A house's agents as a tree under its leads, beside each lead's open tasks. */
 export function HouseBoard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
@@ -226,8 +290,11 @@ export function HouseBoard(props: {
   const fleetFile = useHostFile(props.environmentId, cwd, FLEET_FILE_PATH);
   const fleet = parseHouseFleet(fleetFile.contents);
   const house = project === null ? null : houseOfProject(fleet, project.title);
-  const lead = house === null ? null : resolveHouseLead(fleet, house);
-  const recordFile = useHostFile(props.environmentId, cwd, lead?.record ?? null);
+  const leads = house === null ? [] : houseLeads(fleet, house);
+  const leadThreadIds = new Set(
+    leads.flatMap((lead) => (lead.threadId === null ? [] : [lead.threadId])),
+  );
+  const sinceMs = nowMs - HOUSE_RECENT_MS;
 
   const houseProjectIds = new Set(
     projects
@@ -245,23 +312,41 @@ export function HouseBoard(props: {
   const houseShells = selectHouseThreads({
     threads: environmentShells,
     projectIds: houseProjectIds,
-    leadThreadId: lead?.threadId ?? null,
+    leadThreadIds,
   });
-  const view = buildFleetView([
-    {
-      environmentId: props.environmentId,
-      label: house ?? "",
-      reach: CONNECTED,
-      state: "ready",
-      error: null,
-      threads: houseShells.map(fleetThreadFromShell),
-    },
+  useHouseFamilies(props.environmentId, [
+    ...new Set([
+      ...leadThreadIds,
+      ...houseShells
+        .filter((shell) => Date.parse(shell.updatedAt) >= sinceMs)
+        .map((shell) => shell.lineage.rootThreadId),
+    ]),
   ]);
+  const view = buildFleetView(
+    [
+      {
+        environmentId: props.environmentId,
+        label: house ?? "",
+        reach: CONNECTED,
+        state: "ready",
+        error: null,
+        threads: recentHouseThreads(houseShells.map(fleetThreadFromShell), {
+          leadThreadIds,
+          sinceMs,
+        }),
+      },
+    ],
+    {
+      quietOwnerLimit: Number.POSITIVE_INFINITY,
+      quietChildLimit: Number.POSITIVE_INFINITY,
+      settledOwners: true,
+    },
+  );
   const machine = view.machines[0];
   const owners = (machine?.owners ?? []).toSorted(
     (left, right) =>
-      Number(right.thread.threadId === lead?.threadId) -
-      Number(left.thread.threadId === lead?.threadId),
+      Number(leadThreadIds.has(right.thread.threadId)) -
+      Number(leadThreadIds.has(left.thread.threadId)),
   );
   const shellByKey = new Map(
     houseShells.map((shell) => [`${shell.environmentId}\n${shell.id}`, shell] as const),
@@ -285,7 +370,7 @@ export function HouseBoard(props: {
           data-testid="house-board"
         >
           <section className="flex min-h-0 flex-col gap-2 p-4 lg:overflow-y-auto">
-            <h2 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Agents`}</h2>
+            <h2 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Agents · last 24 h`}</h2>
             {owners.length === 0 ? (
               <p className="text-sm text-muted-foreground">{gt`No agents are running here.`}</p>
             ) : (
@@ -303,22 +388,25 @@ export function HouseBoard(props: {
           </section>
           <section className="flex min-h-0 flex-col gap-2 border-t border-border p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
             <h2 className="text-2xs font-medium text-muted-foreground uppercase">
-              {lead === null ? gt`Tasks` : gt`Tasks · ${{ lead: lead.name }}`}
+              {gt`Open tasks by lead`}
             </h2>
-            {recordFile.contents !== null && cwd !== null ? (
-              <ChatMarkdown
-                cwd={cwd}
-                environmentId={props.environmentId}
-                text={recordFile.contents}
-              />
-            ) : (
+            {leads.length === 0 || cwd === null ? (
               <p className="text-sm text-muted-foreground">
-                {fleetFile.loading || recordFile.loading
+                {fleetFile.loading
                   ? gt`Loading the task record…`
-                  : lead?.record
-                    ? gt`No task record at ${{ path: lead.record }} yet.`
-                    : gt`This house has no task record in fleet.json.`}
+                  : gt`This house has no lead in fleet.json.`}
               </p>
+            ) : (
+              <div className="flex flex-col gap-5">
+                {leads.map((lead) => (
+                  <LeadRecord
+                    cwd={cwd}
+                    environmentId={props.environmentId}
+                    key={`${lead.name}\n${lead.threadId ?? ""}`}
+                    lead={lead}
+                  />
+                ))}
+              </div>
             )}
           </section>
         </div>
