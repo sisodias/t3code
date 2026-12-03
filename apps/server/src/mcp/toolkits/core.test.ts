@@ -250,6 +250,77 @@ it.effect("checks capability through the production registration", () =>
   ),
 );
 
+it.effect("t3_thread_move keeps the thread's folder unless asked for the project root", () => {
+  const moves: Array<unknown> = [];
+  const destination = ProjectId.make("project:move-destination");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const move = (args: Record<string, unknown>) =>
+      server
+        .callTool({
+          name: "t3_thread_move",
+          arguments: { threadId, projectId: destination, ...args },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect((yield* move({})).structuredContent).toEqual({ projectId: destination, cwd: "/kept" });
+    yield* move({ folder: "project_root" });
+    expect(moves).toEqual([
+      { type: "project", projectId: destination, keepFolder: true },
+      { type: "project", projectId: destination, keepFolder: false },
+    ]);
+  }).pipe(
+    Effect.provide(
+      threadToolkitWith({
+        moveWorkspace: ({ target }) => {
+          moves.push(target);
+          return Effect.succeed({ projectId: destination, cwd: "/kept" });
+        },
+      }).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  );
+});
+
+it.effect("t3_thread_move reports a refusal in the menu's words", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({
+        name: "t3_thread_move",
+        arguments: { threadId, projectId: ProjectId.make("project:busy") },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(declaredFailure(result)).toMatchObject({
+      code: "invalid_request",
+      message: "Finish or stop the thread's current work before moving it.",
+    });
+  }).pipe(
+    Effect.provide(
+      threadToolkitWith({
+        moveWorkspace: () =>
+          Effect.fail(
+            new ThreadWorkspaceService.ThreadWorkspaceError({
+              reason: "Finish or stop the thread's current work before moving it.",
+            }),
+          ),
+      }).pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+      ),
+    ),
+  ),
+);
+
 it("bounds public command rejections and redacts internal dispatch causes", () => {
   const command = { commandId: CommandId.make("mcp-core-command"), commandType: "thread.settle" };
   expect(
