@@ -65,7 +65,7 @@ describe("house board", () => {
       "|---|---|",
       "| 9 | todo |",
     ].join("\n");
-    expect(openRecordRows(record)).toEqual({
+    expect(openRecordRows(record, { nowMs: 0, stalledLabel: "Stalled" })).toEqual({
       markdown: [
         "| # | Task | Status | Evidence |",
         "|---|---|---|---|",
@@ -74,8 +74,38 @@ describe("house board", () => {
       ].join("\n"),
       open: 2,
       total: 4,
+      stalled: 0,
     });
-    expect(openRecordRows("# nothing")).toBeNull();
+    expect(openRecordRows("# nothing", { nowMs: 0, stalledLabel: "Stalled" })).toBeNull();
+  });
+
+  it("marks a doing row untouched for 2 h as stalled, and leaves blocked and waiting rows alone", () => {
+    const nowMs = Date.parse("2026-12-03T23:00:00Z");
+    const record = [
+      "| # | Task | Status | Updated |",
+      "|---|---|---|---|",
+      "| 1 | old work | doing | 3 Dec 20:00Z |",
+      "| 2 | fresh work | doing (next build) | 03 Dec 22:30Z |",
+      "| 3 | eric's move | blocked until 5 Dec 10:05Z (seat quota) | 3 Dec 10:00Z |",
+      "| 4 | quote | waiting: Shaan to send quote requests | 2 Dec 09:00Z |",
+      "| 5 | last year | doing | 30 Dec 12:00Z |",
+      "| 6 | no time | doing | soon |",
+    ].join("\n");
+    expect(openRecordRows(record, { nowMs, stalledLabel: "Stalled" })).toEqual({
+      markdown: [
+        "| # | Task | Status | Updated | Age |",
+        "|---|---|---|---|---|",
+        "| 1 | old work | doing | 3 Dec 20:00Z | **Stalled 3h** |",
+        "| 2 | fresh work | doing (next build) | 03 Dec 22:30Z | 30m |",
+        "| 3 | eric's move | blocked until 5 Dec 10:05Z (seat quota) | 3 Dec 10:00Z | 13h |",
+        "| 4 | quote | waiting: Shaan to send quote requests | 2 Dec 09:00Z | 38h |",
+        "| 5 | last year | doing | 30 Dec 12:00Z | **Stalled 338d** |",
+        "| 6 | no time | doing | soon | |",
+      ].join("\n"),
+      open: 6,
+      total: 6,
+      stalled: 2,
+    });
   });
 
   it("keeps recent helpers, finished ones too, and the threads above them", () => {

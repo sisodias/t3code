@@ -234,14 +234,22 @@ function LeadRecord({
   lead,
   environmentId,
   cwd,
+  nowMs,
 }: {
   readonly lead: HouseLead;
   readonly environmentId: EnvironmentId;
   readonly cwd: string;
+  readonly nowMs: number;
 }) {
   const gt = useGT();
   const file = useHostFile(environmentId, cwd, lead.record);
-  const rows = file.contents === null ? null : openRecordRows(file.contents);
+  const rows =
+    file.contents === null
+      ? null
+      : openRecordRows(file.contents, {
+          nowMs,
+          stalledLabel: gt({ context: "a task nobody has updated for hours" })`Stalled`,
+        });
   return (
     <section className="flex flex-col gap-1.5" data-house-lead={lead.name}>
       <h3 className="flex items-baseline gap-2 text-sm font-medium text-foreground">
@@ -249,6 +257,11 @@ function LeadRecord({
         {rows === null ? null : (
           <span className="shrink-0 text-xs font-normal text-muted-foreground">
             {gt`${{ open: rows.open }} open of ${{ total: rows.total }}`}
+          </span>
+        )}
+        {rows === null || rows.stalled === 0 ? null : (
+          <span className="shrink-0 text-xs font-medium text-destructive">
+            {gt`${{ count: rows.stalled }} stalled`}
           </span>
         )}
       </h3>
@@ -404,6 +417,7 @@ export function HouseBoard(props: {
                     environmentId={props.environmentId}
                     key={`${lead.name}\n${lead.threadId ?? ""}`}
                     lead={lead}
+                    nowMs={nowMs}
                   />
                 ))}
               </div>

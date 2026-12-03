@@ -144,13 +144,20 @@ export function recentHouseThreads(
 }
 
 export interface OpenRecordRows {
-  /** The record's first task table cut to its open rows, as Markdown. */
+  /** The record's first task table cut to its open rows, as Markdown, with an Age column when it has Updated. */
   readonly markdown: string;
   readonly open: number;
   readonly total: number;
+  /** Open rows still "doing" that nobody has updated for `RECORD_STALL_MS`. */
+  readonly stalled: number;
 }
 
+/** A "doing" row untouched this long is a stall. */
+const RECORD_STALL_MS = 2 * 60 * 60 * 1000;
+
 const CLOSED_STATUS = /^(done|dropped|cancel+ed|retired|merged|shipped)\b/i;
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const unmarked = (cell: string) => cell.replace(/^[*_~`\s]+/, "");
 const cells = (row: string) =>
   row
     .trim()
@@ -159,27 +166,77 @@ const cells = (row: string) =>
     .split("|")
     .map((cell) => cell.trim());
 
-/** The rows of a record's first table with a Status column whose status is not closed. */
-export function openRecordRows(markdown: string): OpenRecordRows | null {
+/** An Updated cell such as "3 Dec 20:36Z", in the year that puts it closest before `nowMs`. */
+function parseRecordTime(cell: string, nowMs: number): number | null {
+  const match = /^(\d{1,2}) ([a-z]{3})[a-z]* (\d{1,2}):(\d{2})/i.exec(unmarked(cell));
+  if (match === null) return null;
+  const month = MONTHS.indexOf(match[2]!.toLowerCase());
+  if (month === -1) return null;
+  const year = new Date(nowMs).getUTCFullYear();
+  const at = (y: number) =>
+    Date.UTC(y, month, Number(match[1]), Number(match[3]), Number(match[4]));
+  // A cell a little ahead of the clock is skew; one far ahead is from last year.
+  return at(year) - nowMs > 24 * 60 * 60 * 1000 ? at(year - 1) : at(year);
+}
+
+const formatAge = (ms: number) => {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+};
+
+/**
+ * The rows of a record's first table with a Status column whose status is not closed, each with
+ * its age from the Updated column; a "doing" row past `RECORD_STALL_MS` carries `stalledLabel`.
+ */
+export function openRecordRows(
+  markdown: string,
+  input: { readonly nowMs: number; readonly stalledLabel: string },
+): OpenRecordRows | null {
   const lines = markdown.split("\n");
   for (let index = 0; index + 1 < lines.length; index += 1) {
     const header = lines[index]!;
     if (!header.trim().startsWith("|") || !/^\s*\|[\s:|-]+\|?\s*$/.test(lines[index + 1]!)) {
       continue;
     }
-    const status = cells(header).findIndex((cell) => cell.toLowerCase() === "status");
+    const names = cells(header).map((cell) => cell.toLowerCase());
+    const status = names.indexOf("status");
     if (status === -1) continue;
+    const updated = names.indexOf("updated");
     const rows: Array<string> = [];
     for (let row = index + 2; row < lines.length && lines[row]!.trim().startsWith("|"); row += 1) {
       rows.push(lines[row]!);
     }
-    const open = rows.filter(
-      (row) => !CLOSED_STATUS.test((cells(row)[status] ?? "").replace(/^[*_~`]+/, "")),
-    );
+    const open = rows.filter((row) => !CLOSED_STATUS.test(unmarked(cells(row)[status] ?? "")));
+    if (updated === -1) {
+      return {
+        markdown: [header, lines[index + 1]!, ...open].join("\n"),
+        open: open.length,
+        total: rows.length,
+        stalled: 0,
+      };
+    }
+    let stalled = 0;
+    const aged = open.map((row) => {
+      const row_cells = cells(row);
+      const at = parseRecordTime(row_cells[updated] ?? "", input.nowMs);
+      if (at === null) return `| ${row_cells.join(" | ")} | |`;
+      const age = input.nowMs - at;
+      const stall = /^doing\b/i.test(unmarked(row_cells[status] ?? "")) && age >= RECORD_STALL_MS;
+      if (stall) stalled += 1;
+      const cell = stall ? `**${input.stalledLabel} ${formatAge(age)}**` : formatAge(age);
+      return `| ${row_cells.join(" | ")} | ${cell} |`;
+    });
     return {
-      markdown: [header, lines[index + 1]!, ...open].join("\n"),
+      markdown: [
+        `${header.trim().replace(/\s*\|$/, "")} | Age |`,
+        `${lines[index + 1]!.trim().replace(/\s*\|$/, "")}|---|`,
+        ...aged,
+      ].join("\n"),
       open: open.length,
       total: rows.length,
+      stalled,
     };
   }
   return null;
