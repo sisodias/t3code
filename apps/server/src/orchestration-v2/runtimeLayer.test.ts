@@ -14054,6 +14054,71 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }).pipe(Effect.scoped),
   );
 
+  it.effect("keeps a moved thread in its folder when asked, so its agent keeps its memory", () =>
+    Effect.gen(function* () {
+      const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const origin = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-keep-origin-" });
+      const destination = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-keep-dest-" });
+      const originId = ProjectId.make("keep-folder-origin");
+      const destinationId = ProjectId.make("keep-folder-destination");
+      for (const [projectId, root] of [
+        [originId, origin],
+        [destinationId, destination],
+      ] as const) {
+        yield* projects.create({
+          commandId: CommandId.make(`keep-folder-create-${projectId}`),
+          projectId,
+          title: projectId,
+          workspaceRoot: root,
+        });
+      }
+      const threadId = ThreadId.make("keep-folder-thread");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("keep-folder-thread-create"),
+        threadId,
+        projectId: originId,
+        title: "Owner",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+
+      const target = { type: "project", projectId: destinationId, keepFolder: true } as const;
+      assert.deepEqual(yield* workspace.moveWorkspace({ threadId, target }), {
+        projectId: destinationId,
+        cwd: origin,
+      });
+      const shell = yield* shellOf(threadId);
+      assert.equal(shell?.projectId, destinationId);
+      assert.equal(shell?.worktreePath, origin);
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("keep-folder-send"),
+        threadId,
+        messageId: MessageId.make("keep-folder-send"),
+        text: "Carry on.",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(projection.checkpointScopes.at(-1)?.cwd, origin);
+      const error = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
+      assert.match(error.message, /Finish or stop/);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each(["completed", "interrupted"] as const)("repairs after %s capture", (status) =>
     Effect.gen(function* () {
       const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
