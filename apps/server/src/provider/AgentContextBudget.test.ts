@@ -143,12 +143,11 @@ const codexAdditionalContext = () =>
     .map((entry) => entry.value)
     .join("");
 
-const layerAdvertisedTools = McpHttpServer.layerTools
-  .pipe(Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})))
-  .pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(toolHandlerServices),
-  );
+const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
+  Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
+  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+  Layer.provide(toolHandlerServices),
+);
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
 it.effect(
