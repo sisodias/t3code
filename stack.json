@@ -416,6 +416,26 @@
           ]
         }
       ]
+    },
+    {
+      "name": "house-board",
+      "branch": "siso/house-board",
+      "base": "project-board",
+      "why": "Fleet rebuild lead for Shaan, 3 Dec 2026: clicking a house card opens a full-screen house board in the main pane, the sidebar staying: the house lead and its agents with live status, the lead's task record from fleet.json, and an ask box on each agent.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "unit",
+            "src/components/house/houseBoard.logic.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
