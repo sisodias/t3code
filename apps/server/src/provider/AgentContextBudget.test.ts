@@ -63,6 +63,7 @@ import { DocumentText } from "./DocumentText.ts";
 import { EnvironmentThemeService } from "../environmentTheme.ts";
 import { ProviderRegistry } from "./ProviderRegistry.ts";
 import budget from "./agentContextBudget.json" with { type: "json" };
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
@@ -142,10 +143,12 @@ const codexAdditionalContext = () =>
     .map((entry) => entry.value)
     .join("");
 
-const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
-  Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-  Layer.provide(toolHandlerServices),
-);
+const layerAdvertisedTools = McpHttpServer.layerTools
+  .pipe(Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})))
+  .pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(toolHandlerServices),
+  );
 
 // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
 it.effect(

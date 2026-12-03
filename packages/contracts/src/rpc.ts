@@ -1816,7 +1816,12 @@ const WsProjectsCreateFromThreadRpc = Rpc.make(WS_METHODS.projectsCreateFromThre
 });
 
 export const ThreadWorkspaceDestination = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
+  Schema.Struct({
+    type: Schema.Literal("project"),
+    projectId: ProjectId,
+    // Keeps the thread working in its current folder, so its agent keeps its transcript.
+    keepFolder: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({ type: Schema.Literal("scratch") }),
   Schema.Struct({ type: Schema.Literal("directory"), path: TrimmedNonEmptyString }),
   Schema.Struct({ type: Schema.Literal("project-directory"), path: TrimmedNonEmptyString }),
