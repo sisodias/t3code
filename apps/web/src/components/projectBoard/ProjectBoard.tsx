@@ -12,7 +12,7 @@ import {
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { ProjectFavicon } from "../ProjectFavicon";
-import type { ProjectBoardCard, ProjectBoardThreadState } from "./projectBoard.logic";
+import type { ProjectBoardCard } from "./projectBoard.logic";
 
 const PROJECT_BOARD_KEY = "t3code:sidebar:project-board";
 const CARD_THREAD_LIMIT = 5;
@@ -24,10 +24,6 @@ export function useProjectBoardEnabled() {
 
 export function ProjectBoard(props: {
   readonly cards: readonly ProjectBoardCard[];
-  readonly topThreads: ReadonlyArray<{
-    readonly thread: EnvironmentThreadShell;
-    readonly state: ProjectBoardThreadState | null;
-  }>;
   readonly onOpenCard: (card: ProjectBoardCard) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onShowList: () => void;
@@ -35,32 +31,6 @@ export function ProjectBoard(props: {
   const gt = useGT();
   return (
     <section className="flex flex-col gap-2 px-2 pb-2" data-testid="sidebar-project-board">
-      {props.topThreads.length > 0 ? (
-        <ul className="flex flex-col" data-testid="sidebar-project-board-top">
-          {props.topThreads.map(({ thread, state }) => (
-            <li key={`${thread.environmentId}:${thread.id}`}>
-              <button
-                type="button"
-                onClick={() => props.onOpenThread(thread)}
-                className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card/40 px-2.5 py-2 text-left text-sm font-medium hover:bg-accent"
-              >
-                <PinIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 truncate">{thread.title}</span>
-                {state === null ? null : (
-                  <span
-                    role="img"
-                    aria-label={state === "waiting" ? gt`waiting` : gt`working`}
-                    className={cn(
-                      "ml-auto size-1.5 shrink-0 rounded-full",
-                      state === "waiting" ? "bg-warning" : "bg-success",
-                    )}
-                  />
-                )}
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       <div className="flex items-center justify-between px-2">
         <h3 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Projects`}</h3>
         <button
@@ -76,6 +46,7 @@ export function ProjectBoard(props: {
         const working = card.threads.filter((entry) => entry.state === "working").length;
         const waiting = card.threads.length - working;
         const hidden = card.threads.length - CARD_THREAD_LIMIT;
+        const lead = card.lead;
         return (
           <div
             key={card.key}
@@ -100,6 +71,29 @@ export function ProjectBoard(props: {
               </span>
               <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
             </button>
+            {lead === null ? null : (
+              <button
+                type="button"
+                onClick={() => props.onOpenThread(lead.thread)}
+                className="flex w-full min-w-0 items-center gap-1.5 border-t border-border px-2.5 py-1.5 text-left text-sm font-medium hover:bg-accent"
+                data-project-board-lead={lead.thread.id}
+              >
+                <PinIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 truncate">{lead.thread.title}</span>
+                <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs font-normal text-muted-foreground">
+                  {lead.state === null ? null : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        lead.state === "waiting" ? "bg-warning" : "bg-success",
+                      )}
+                    />
+                  )}
+                  {gt({ context: "the lead agent of a house" })`Lead`}
+                </span>
+              </button>
+            )}
             {card.threads.length > 0 ? (
               <ul className="flex flex-col border-t border-border py-1">
                 {card.threads.slice(0, CARD_THREAD_LIMIT).map(({ thread, state }) => (

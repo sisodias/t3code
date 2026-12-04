@@ -1,10 +1,8 @@
-import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { SendIcon, WorkflowIcon } from "lucide-react";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -16,7 +14,6 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { newMessageId } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useProjects, useQuietThreadShells } from "../../state/entities";
-import { projectEnvironment } from "../../state/projects";
 import { threadEnvironment, threadFamilies } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -32,38 +29,22 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import WorkflowThreadPane from "../workflows/WorkflowThreadPane";
 import {
-  FLEET_FILE_PATH,
   HOUSE_RECENT_MS,
   type HouseLead,
   houseLeads,
   houseOfProject,
   openRecordRows,
-  parseHouseFleet,
+  parseTeamTable,
   recentHouseThreads,
   selectHouseThreads,
+  type TeamMember,
 } from "./houseBoard.logic";
+import { useHostFile, useHouseFleet } from "./useHouseFleet";
 
 const CONNECTED = { kind: "connected" } as const;
-const noRead = Atom.make(null).pipe(Atom.withLabel("house-board:no-read"));
 const RUNNING_STATUSES = new Set(["queued", "starting", "running", "waiting"]);
-
-function useHostFile(environmentId: EnvironmentId, cwd: string | null, path: string | null) {
-  const result = useAtomValue(
-    cwd === null || path === null
-      ? noRead
-      : projectEnvironment.readFile({
-          environmentId,
-          input: { cwd, relativePath: path, allowMissing: true },
-        }),
-  );
-  if (result === null) return { loading: false, contents: null };
-  if (!AsyncResult.isSuccess(result)) return { loading: result.waiting, contents: null };
-  return {
-    loading: false,
-    contents: result.value.exists === false ? null : result.value.contents,
-  };
-}
 
 /** Sends a question into the agent's thread the way its composer would. */
 function AskBox({ shell }: { readonly shell: EnvironmentThreadShell }) {
@@ -134,16 +115,19 @@ function AskBox({ shell }: { readonly shell: EnvironmentThreadShell }) {
 function AgentCard({
   node,
   shellByKey,
+  team,
   nowMs,
 }: {
   readonly node: FleetNode;
   readonly shellByKey: ReadonlyMap<string, EnvironmentThreadShell>;
+  readonly team: ReadonlyMap<string, TeamMember>;
   readonly nowMs: number;
 }) {
   const gt = useGT();
   const navigate = useNavigate();
   const { thread } = node;
   const shell = shellByKey.get(node.key);
+  const member = team.get(thread.threadId);
   const openPullRequests = (shell?.pullRequests ?? []).filter(
     (pr) => pr.source !== "stack-dismissed" && pr.snapshot?.state === "open",
   );
@@ -168,7 +152,7 @@ function AgentCard({
         >
           <span className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 rounded-sm bg-muted px-1 text-3xs font-medium text-muted-foreground uppercase">
-              {kind}
+              {member?.persona ?? kind}
             </span>
             <span className="min-w-0 truncate text-sm font-medium text-foreground">
               {thread.title}
@@ -177,6 +161,11 @@ function AgentCard({
               <StatusChip thread={thread} />
             </span>
           </span>
+          {member === undefined ? null : (
+            <span className="line-clamp-2 text-xs text-foreground/80" data-house-domain>
+              {member.domain}
+            </span>
+          )}
           <ThreadLine nowMs={nowMs} reach={CONNECTED} thread={thread} />
           <span className="flex min-w-0 items-center gap-3">
             <ThreadMeta machineLabel={null} nowMs={nowMs} thread={thread} />
@@ -199,7 +188,13 @@ function AgentCard({
       {node.children.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-2 border-l border-border pl-3">
           {node.children.map((child) => (
-            <AgentCard key={child.key} node={child} nowMs={nowMs} shellByKey={shellByKey} />
+            <AgentCard
+              key={child.key}
+              node={child}
+              nowMs={nowMs}
+              shellByKey={shellByKey}
+              team={team}
+            />
           ))}
           {node.hiddenChildren > 0 ? (
             <li className="text-2xs text-muted-foreground">
@@ -300,14 +295,17 @@ export function HouseBoard(props: {
         candidate.environmentId === props.environmentId && candidate.id === props.projectId,
     ) ?? null;
   const cwd = project?.workspaceRoot ?? null;
-  const fleetFile = useHostFile(props.environmentId, cwd, FLEET_FILE_PATH);
-  const fleet = parseHouseFleet(fleetFile.contents);
+  const fleetFile = useHouseFleet(props.environmentId, cwd);
+  const fleet = fleetFile.fleet;
   const house = project === null ? null : houseOfProject(fleet, project.title);
   const leads = house === null ? [] : houseLeads(fleet, house);
   const leadThreadIds = new Set(
     leads.flatMap((lead) => (lead.threadId === null ? [] : [lead.threadId])),
   );
   const sinceMs = nowMs - HOUSE_RECENT_MS;
+  const houseLead = leads[0] ?? null;
+  const teamFile = useHostFile(props.environmentId, cwd, houseLead?.team ?? null);
+  const team = parseTeamTable(teamFile.contents);
 
   const houseProjectIds = new Set(
     projects
@@ -379,50 +377,81 @@ export function HouseBoard(props: {
           ) : null}
         </WorkspacePageHeader>
         <div
-          className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-2 lg:overflow-hidden"
+          className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:overflow-hidden"
           data-testid="house-board"
         >
-          <section className="flex min-h-0 flex-col gap-2 p-4 lg:overflow-y-auto">
-            <h2 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Agents · last 24 h`}</h2>
-            {owners.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{gt`No agents are running here.`}</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {owners.map((node) => (
-                  <AgentCard key={node.key} node={node} nowMs={nowMs} shellByKey={shellByKey} />
-                ))}
-                {machine !== undefined && machine.hiddenOwners > 0 ? (
-                  <li className="text-2xs text-muted-foreground">
-                    {gt`and ${{ count: machine.hiddenOwners }} quiet`}
-                  </li>
-                ) : null}
-              </ul>
-            )}
-          </section>
-          <section className="flex min-h-0 flex-col gap-2 border-t border-border p-4 lg:overflow-y-auto lg:border-t-0 lg:border-l">
-            <h2 className="text-2xs font-medium text-muted-foreground uppercase">
-              {gt`Open tasks by lead`}
-            </h2>
-            {leads.length === 0 || cwd === null ? (
-              <p className="text-sm text-muted-foreground">
+          <section
+            aria-label={gt`Chat with the lead`}
+            className="flex h-[70dvh] min-h-0 flex-col border-b border-border lg:h-auto lg:border-b-0 lg:border-r"
+            data-testid="house-lead-chat"
+          >
+            {houseLead?.threadId == null ? (
+              <p className="p-4 text-sm text-muted-foreground">
                 {fleetFile.loading
-                  ? gt`Loading the task record…`
+                  ? gt`Loading the house…`
                   : gt`This house has no lead in fleet.json.`}
               </p>
             ) : (
-              <div className="flex flex-col gap-5">
-                {leads.map((lead) => (
-                  <LeadRecord
-                    cwd={cwd}
-                    environmentId={props.environmentId}
-                    key={`${lead.name}\n${lead.threadId ?? ""}`}
-                    lead={lead}
-                    nowMs={nowMs}
-                  />
-                ))}
-              </div>
+              <>
+                <p className="shrink-0 border-b border-border px-4 py-2 text-xs text-muted-foreground">
+                  {gt`Talking to ${{ lead: houseLead.name }}, the house lead`}
+                </p>
+                <WorkflowThreadPane
+                  threadRef={scopeThreadRef(props.environmentId, ThreadId.make(houseLead.threadId))}
+                  viaEnvironmentId={props.environmentId}
+                />
+              </>
             )}
           </section>
+          <div className="flex min-h-0 flex-col lg:overflow-y-auto">
+            <section className="flex flex-col gap-2 p-4">
+              <h2 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Team · last 24 h`}</h2>
+              {owners.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{gt`No agents are running here.`}</p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {owners.map((node) => (
+                    <AgentCard
+                      key={node.key}
+                      node={node}
+                      nowMs={nowMs}
+                      shellByKey={shellByKey}
+                      team={team}
+                    />
+                  ))}
+                  {machine !== undefined && machine.hiddenOwners > 0 ? (
+                    <li className="text-2xs text-muted-foreground">
+                      {gt`and ${{ count: machine.hiddenOwners }} quiet`}
+                    </li>
+                  ) : null}
+                </ul>
+              )}
+            </section>
+            <section className="flex flex-col gap-2 border-t border-border p-4">
+              <h2 className="text-2xs font-medium text-muted-foreground uppercase">
+                {gt`Open tasks by lead`}
+              </h2>
+              {leads.length === 0 || cwd === null ? (
+                <p className="text-sm text-muted-foreground">
+                  {fleetFile.loading
+                    ? gt`Loading the task record…`
+                    : gt`This house has no lead in fleet.json.`}
+                </p>
+              ) : (
+                <div className="flex flex-col gap-5">
+                  {leads.map((lead) => (
+                    <LeadRecord
+                      cwd={cwd}
+                      environmentId={props.environmentId}
+                      key={`${lead.name}\n${lead.threadId ?? ""}`}
+                      lead={lead}
+                      nowMs={nowMs}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </SidebarInset>
