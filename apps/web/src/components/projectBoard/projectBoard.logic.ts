@@ -17,6 +17,11 @@ export interface ProjectBoardCard {
   /** The sidebar scope keys a click on the card selects. */
   readonly scopeKeys: readonly string[];
   readonly openCount: number;
+  /** The house's lead, shown on top of its card whatever it is doing. */
+  readonly lead: {
+    readonly thread: EnvironmentThreadShell;
+    readonly state: ProjectBoardThreadState | null;
+  } | null;
   readonly threads: ReadonlyArray<{
     readonly thread: EnvironmentThreadShell;
     readonly state: ProjectBoardThreadState;
@@ -42,22 +47,6 @@ function projectBoardThreadState(thread: EnvironmentThreadShell): ProjectBoardTh
   return null;
 }
 
-function scratchProjectKeys(groups: readonly SidebarProjectSnapshot[]): ReadonlySet<string> {
-  return new Set(
-    groups
-      .filter((group) => group.isScratch)
-      .flatMap((group) =>
-        group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
-      ),
-  );
-}
-
-const isTopThread = (thread: EnvironmentThreadShell, scratchKeys: ReadonlySet<string>) =>
-  thread.pinnedAt != null &&
-  thread.archivedAt === null &&
-  thread.lineage.parentThreadId === null &&
-  scratchKeys.has(`${thread.environmentId}:${thread.projectId}`);
-
 /**
  * One card per pinned project, then one for the rest. Each lists its open threads that are
  * working or waiting on you, waiting first. Settled, snoozed and helper threads stay out.
@@ -66,20 +55,16 @@ export function buildProjectBoardCards(input: {
   readonly groups: readonly SidebarProjectSnapshot[];
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
+  /** The lead thread of a pinned project's house, if it has one. */
+  readonly leadThreadIdOf?: (group: SidebarProjectSnapshot) => string | null;
   readonly now?: string;
 }): ProjectBoardCard[] {
   const now = input.now ?? new Date().toISOString();
-  const scratchKeys = scratchProjectKeys(input.groups);
   const open = filterSidebarV2VisibleThreads(
     input.threads,
     null,
     input.delegatedUnderParent,
-  ).filter(
-    (thread) =>
-      thread.settledOverride !== "settled" &&
-      !effectiveSnoozed(thread, { now }) &&
-      !isTopThread(thread, scratchKeys),
-  );
+  ).filter((thread) => thread.settledOverride !== "settled" && !effectiveSnoozed(thread, { now }));
   const pinned = input.groups.filter((group) => group.pinned);
   const others = input.groups.filter((group) => !group.pinned);
   const cardFor = (
@@ -92,10 +77,21 @@ export function buildProjectBoardCards(input: {
         member.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
       ),
     );
+    const leadId = group === null ? null : (input.leadThreadIdOf?.(group) ?? null);
+    const leadThread =
+      group === null || leadId === null
+        ? undefined
+        : input.threads.find(
+            (thread) =>
+              thread.id === leadId &&
+              thread.environmentId === group.environmentId &&
+              thread.archivedAt === null,
+          );
     const threads = open.filter((thread) =>
       memberKeys.has(`${thread.environmentId}:${thread.projectId}`),
     );
     const listed = threads.flatMap((thread) => {
+      if (thread === leadThread) return [];
       const state = projectBoardThreadState(thread);
       return state === null ? [] : [{ thread, state }];
     });
@@ -104,6 +100,10 @@ export function buildProjectBoardCards(input: {
       group,
       scopeKeys: members.map((member) => member.projectKey),
       openCount: threads.length,
+      lead:
+        leadThread === undefined
+          ? null
+          : { thread: leadThread, state: projectBoardThreadState(leadThread) },
       threads: [
         ...listed.filter((entry) => entry.state === "waiting"),
         ...listed.filter((entry) => entry.state === "working"),
@@ -113,22 +113,4 @@ export function buildProjectBoardCards(input: {
   const cards = pinned.map((group) => cardFor(group.projectKey, group, [group]));
   const rest = cardFor(OTHER_PROJECTS_CARD_KEY, null, others);
   return others.length === 0 ? cards : [...cards, rest];
-}
-
-/**
- * Pinned threads that belong to no project, such as the machine's own Agent Zero: they sit above
- * the cards instead of inside "Everything else".
- */
-export function projectBoardTopThreads(input: {
-  readonly groups: readonly SidebarProjectSnapshot[];
-  readonly threads: readonly EnvironmentThreadShell[];
-}): ReadonlyArray<{
-  readonly thread: EnvironmentThreadShell;
-  readonly state: ProjectBoardThreadState | null;
-}> {
-  const scratchKeys = scratchProjectKeys(input.groups);
-  return input.threads
-    .filter((thread) => isTopThread(thread, scratchKeys))
-    .toSorted((left, right) => (left.pinnedAt ?? "").localeCompare(right.pinnedAt ?? ""))
-    .map((thread) => ({ thread, state: projectBoardThreadState(thread) }));
 }

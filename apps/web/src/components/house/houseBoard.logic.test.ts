@@ -8,6 +8,7 @@ import {
   houseOfProject,
   openRecordRows,
   parseHouseFleet,
+  parseTeamTable,
   recentHouseThreads,
   selectHouseThreads,
 } from "./houseBoard.logic";
@@ -20,7 +21,13 @@ const fleetJson = JSON.stringify({
   project_house: { HALO: "HALO", "ERIC · Đông A Haus": "Đông A", broken: 3 },
   leads: [
     { name: "Helper lead", house: "HALO", thread: "other", record: "~/a.md" },
-    { name: "HALO OWNER", house: "HALO", thread: "halo-owner", record: "~/HALO/TASKS.md" },
+    {
+      name: "HALO OWNER",
+      house: "HALO",
+      thread: "halo-owner",
+      record: "~/HALO/TASKS.md",
+      memory: ["~/HALO/BRAIN.md", "~/HALO/notes/TEAM.md"],
+    },
     { name: "no house" },
   ],
 });
@@ -41,8 +48,9 @@ describe("house board", () => {
       "HALO OWNER",
       "Helper lead",
     ]);
+    expect(houseLeads(fleet, "HALO")[0]?.team).toBe("~/HALO/notes/TEAM.md");
     expect(houseLeads(fleet, "Đông A")).toEqual([
-      { name: "Đông A", threadId: "eric", record: null },
+      { name: "Đông A", threadId: "eric", record: null, team: null },
     ]);
     expect(houseLeads(fleet, "SISO")).toEqual([]);
   });
@@ -161,5 +169,26 @@ describe("house board", () => {
       leadThreadIds: new Set(["lead"]),
     }).map((thread) => thread.id);
     expect(selected).toEqual(["lead", "child", "grandchild", "local"]);
+  });
+});
+
+describe("parseTeamTable", () => {
+  it("reads each member's persona and domain by thread, skipping rows with no thread", () => {
+    const team = parseTeamTable(
+      [
+        "# HALO team",
+        "",
+        "| Persona | Domain | Thread | Model | Record | Since |",
+        "|---|---|---|---|---|---|",
+        "| (lead) | HALO lead: plans and staffs the team | mcp:launch:lead | opus | ~/TASKS.md | 4 Dec |",
+        "| Forge | ship: trunk green, the train | mcp:launch:forge | opus | ~/ship.md | 3 Dec |",
+        "| Juno | rewrite | (not started: starts when Iris's case lands) | opus | ~/rewrite.md | planned |",
+      ].join("\n"),
+    );
+    expect([...team]).toEqual([
+      ["mcp:launch:lead", { persona: null, domain: "HALO lead: plans and staffs the team" }],
+      ["mcp:launch:forge", { persona: "Forge", domain: "ship: trunk green, the train" }],
+    ]);
+    expect(parseTeamTable("no table here").size).toBe(0);
   });
 });

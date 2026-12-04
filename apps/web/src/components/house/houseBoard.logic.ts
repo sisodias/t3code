@@ -11,6 +11,8 @@ export interface HouseLead {
   readonly threadId: string | null;
   /** The lead's task record, a `~/` path on the server's machine. */
   readonly record: string | null;
+  /** The lead's team table, the memory file named like `TEAM.md`. */
+  readonly team: string | null;
 }
 
 export interface HouseFleet {
@@ -62,7 +64,12 @@ export function parseHouseFleet(contents: string | null): HouseFleet {
     const house = text(lead.house);
     const name = text(lead.name);
     if (house === null || name === null) return [];
-    return [{ house, name, threadId: text(lead.thread), record: text(lead.record) }];
+    const team =
+      list(lead.memory).flatMap((path) => {
+        const value = text(path);
+        return value !== null && /team\.md$/i.test(value) ? [value] : [];
+      })[0] ?? null;
+    return [{ house, name, threadId: text(lead.thread), record: text(lead.record), team }];
   });
   return { projectHouse, ownerThreadByHouse, leads };
 }
@@ -79,9 +86,9 @@ export function houseLeads(fleet: HouseFleet, house: string): ReadonlyArray<Hous
       (left, right) =>
         Number(right.threadId === ownerThread) - Number(left.threadId === ownerThread),
     )
-    .map(({ name, threadId, record }) => ({ name, threadId, record }));
+    .map(({ name, threadId, record, team }) => ({ name, threadId, record, team }));
   if (leads.length > 0 || ownerThread === null) return leads;
-  return [{ name: house, threadId: ownerThread, record: null }];
+  return [{ name: house, threadId: ownerThread, record: null, team: null }];
 }
 
 /**
@@ -240,4 +247,44 @@ export function openRecordRows(
     };
   }
   return null;
+}
+
+export interface TeamMember {
+  readonly persona: string | null;
+  readonly domain: string;
+}
+
+const tableCells = (line: string) =>
+  line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((cell) => cell.trim());
+
+/**
+ * A house's team table (Persona | Domain | Thread | ...) by thread id. A persona in brackets,
+ * such as "(lead)", is a role rather than a name.
+ */
+export function parseTeamTable(markdown: string | null): ReadonlyMap<string, TeamMember> {
+  const members = new Map<string, TeamMember>();
+  if (markdown === null) return members;
+  const lines = markdown.split("\n").filter((line) => line.trim().startsWith("|"));
+  const header =
+    lines[0] === undefined ? [] : tableCells(lines[0]).map((cell) => cell.toLowerCase());
+  const persona = header.indexOf("persona");
+  const domain = header.indexOf("domain");
+  const thread = header.indexOf("thread");
+  if (persona < 0 || domain < 0 || thread < 0) return members;
+  for (const line of lines.slice(1)) {
+    const cells = tableCells(line);
+    const threadId = cells[thread]?.replaceAll("`", "") ?? "";
+    if (threadId === "" || /^[-:]+$/.test(threadId) || threadId.startsWith("(")) continue;
+    const name = cells[persona] ?? "";
+    members.set(threadId, {
+      persona: name === "" || name.startsWith("(") ? null : name,
+      domain: cells[domain] ?? "",
+    });
+  }
+  return members;
 }

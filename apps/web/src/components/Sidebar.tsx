@@ -271,7 +271,9 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { LinkedMachinesSidebar } from "./fleet/LinkedMachinesSidebar";
 import { ProjectBoard, ProjectBoardNav, useProjectBoardEnabled } from "./projectBoard/ProjectBoard";
-import { buildProjectBoardCards, projectBoardTopThreads } from "./projectBoard/projectBoard.logic";
+import { houseOfProject } from "./house/houseBoard.logic";
+import { useHouseFleet } from "./house/useHouseFleet";
+import { buildProjectBoardCards } from "./projectBoard/projectBoard.logic";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -1152,6 +1154,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
+  // fleet.json names each house's lead; any pinned project's folder lets its machine read it.
+  const boardFleetSource = scopeGroups.find((group) => group.pinned && !group.isScratch) ?? null;
+  const houseFleet = useHouseFleet(
+    boardFleetSource?.environmentId ?? null,
+    boardFleetSource?.workspaceRoot ?? null,
+  );
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
@@ -3518,8 +3526,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               groups: scopeGroups,
               threads: listedThreads,
               delegatedUnderParent,
+              leadThreadIdOf: (group) =>
+                group.environmentId === boardFleetSource?.environmentId
+                  ? (houseFleet.fleet.ownerThreadByHouse.get(
+                      houseOfProject(houseFleet.fleet, group.displayName),
+                    ) ?? null)
+                  : null,
             })}
-            topThreads={projectBoardTopThreads({ groups: scopeGroups, threads: listedThreads })}
             onOpenCard={(card) => {
               // The board mounts no thread rows, so the open thread's reveal never
               // settles and would widen the chosen project back to all projects.
