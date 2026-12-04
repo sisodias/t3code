@@ -18,6 +18,8 @@ moment, swaps the app itself, and rolls back if the new build does not come up.
 `run`, step by step:
  1. One wait: until at most --max-busy runs (default 0) are preparing, starting, running or waiting for 90 s
     in a row, read from statev2.sqlite opened mode=ro + query_only. Gives up after 6 h. It never re-arms.
+    With standing teams 0 busy may never come (4 Dec: never under 2 from 04:45Z), so after 1 h (unless --strict)
+    it switches at the next 90 s as quiet as the quietest 90 s seen so far and resumes each cut thread (step 6).
     When armed from a T3 turn, that thread must also be idle.
  2. switch.sh <to>: the menu entries and the Touch Bar key point at the target build.
  3. Record the busy threads just before sending SIGTERM to T3's Electron main process, found by PID (parent of the server on T3's port, and of the Chromium
@@ -96,6 +98,8 @@ LIVE = {
     "log_dir": str(HOME / ".local/state/t3-switch"),
     "quiet_s": 90,
     "max_busy": 0,
+    "patience_s": 3600,
+    "strict": False,
     "arming_thread": None,
     "give_up_s": 6 * 3600,
     "quit_s": 60,
@@ -174,7 +178,7 @@ def describe_runs(runs):
 
 
 def within_busy_limit(cfg, runs):
-    return len(runs) <= cfg["max_busy"] and all(run[1] != cfg["arming_thread"] for run in runs)
+    return len(runs) <= cfg.get("limit", cfg["max_busy"]) and all(run[1] != cfg["arming_thread"] for run in runs)
 
 
 def wait_idle(cfg, log, attempt_switch):
@@ -182,28 +186,40 @@ def wait_idle(cfg, log, attempt_switch):
     quiet_since = None
     last = None
     next_beat = start + 600
+    recent = []  # (time, busy) over the last quiet_s
+    quietest = None  # lowest busy count that held for quiet_s, so known to recur
     while True:
+        now = time.monotonic()
         try:
             runs = active_runs(cfg)
             state = describe_runs(runs) if runs else "idle: no run mid-turn"
+            recent = [(t, n) for t, n in recent if now - t <= cfg["quiet_s"]] + [(now, len(runs))]
+            if now - start >= cfg["quiet_s"]:
+                held = max(n for _, n in recent)
+                quietest = held if quietest is None else min(quietest, held)
+            if not cfg["strict"] and now - start >= cfg["patience_s"] and quietest is not None:
+                limit = max(cfg["max_busy"], quietest)
+                if limit != cfg.get("limit", cfg["max_busy"]):
+                    log("wait", f"no quiet moment in {int(now - start) // 60} min; switching at the next {cfg['quiet_s']} s as quiet "
+                                f"as the quietest so far ({limit} run(s) mid-turn), resuming each cut thread")
+                    cfg["limit"] = limit
             ready = within_busy_limit(cfg, runs)
             key = tuple((r[0], r[2]) for r in runs)
         except sqlite3.Error as exc:
             state, key, ready = f"cannot read T3's database ({exc})", ("error",), False
-        now = time.monotonic()
         if not ready:
             quiet_since = None
         elif quiet_since is None:
             quiet_since = now
         if key != last:
-            log("wait", f"{state}; " + (f"within max-busy {cfg['max_busy']}, need {cfg['quiet_s']} s in a row"
-                                       if ready else f"waiting for max-busy {cfg['max_busy']} and arming thread idle"))
+            log("wait", f"{state}; " + (f"within max-busy {cfg.get('limit', cfg['max_busy'])}, need {cfg['quiet_s']} s in a row"
+                                       if ready else f"waiting for max-busy {cfg.get('limit', cfg['max_busy'])} and arming thread idle"))
             last = key
         if now - start >= cfg["give_up_s"]:
             log("wait", f"gave up after {cfg['give_up_s'] // 3600} h ({state})")
             return None
         if quiet_since is not None and now - quiet_since >= cfg["quiet_s"]:
-            log("wait", f"within max-busy {cfg['max_busy']} for {cfg['quiet_s']} s after {int(now - start)} s of waiting")
+            log("wait", f"within max-busy {cfg.get('limit', cfg['max_busy'])} for {cfg['quiet_s']} s after {int(now - start)} s of waiting")
             result = attempt_switch(now - start)
             if result is not None:
                 return result
@@ -866,6 +882,7 @@ def switch_now(cfg, to, other, log, keeper, waited):
 def cmd_run(args):
     cfg = load_config(args.instance)
     cfg["max_busy"] = args.max_busy
+    cfg["strict"] = args.strict
     if args.instance is None:
         cfg["arming_thread"] = os.environ.get("T3_SWITCH_ARMING_THREAD")
     if args.wake:
@@ -934,14 +951,15 @@ def cmd_arm(args):
             sys.exit("T3 is not running, so there is no build to roll back to; pass --rollback-to PATH")
         other = resolve_build(back, args.rollback_sha256)
         pins += ["--rollback-to", str(BUILDS[other][0]), "--rollback-sha256", BUILDS[other][1]]
-    description = (f"T3 switch to the {to} build: one wait for 90 s at max-busy {args.max_busy}, gives up after 6 h "
+    description = (f"T3 switch to the {to} build: one wait for 90 s at max-busy {args.max_busy}"
+                   f"{'' if args.strict else ', after 1 h the quietest 90 s seen'}, gives up after 6 h "
                    f"(armed {utc()}, gives up {utc(6 * 3600)}); log ~/.local/state/t3-switch")
     caller = os.environ.get("T3CODE_THREAD_ID")
     hold = [f"--setenv=T3_SWITCH_ARMING_THREAD={caller}"] if caller else []
     done = subprocess.run(["systemd-run", "--user", f"--unit={UNIT}", f"--description={description}",
                            "--property=RuntimeMaxSec=6h30min", "--setenv=PYTHONUNBUFFERED=1",
                            *hold, sys.executable, script, "run", "--to", str(BUILDS[to][0]) if to in BY_PATH else to, *pins,
-                           "--max-busy", str(args.max_busy),
+                           "--max-busy", str(args.max_busy), *(["--strict"] if args.strict else []),
                            *(["--wake", args.wake] if args.wake else [])])
     return done.returncode
 
@@ -1170,6 +1188,8 @@ def main():
         p.add_argument("--rollback-to", help="build or .AppImage path to go back to (PATH default: the running build)")
         p.add_argument("--rollback-sha256", help="pin for --rollback-to PATH")
         p.add_argument("--max-busy", type=nonnegative_int, default=0, help="maximum busy runs during the quiet interval")
+        p.add_argument("--strict", action="store_true",
+                       help="never relax --max-busy (default: after 1 h, switch at a moment as quiet as the quietest seen)")
         p.add_argument("--wake", help="thread to send the result to (default the fork owner, Loom)")
         if name == "run":
             p.add_argument("--instance")
