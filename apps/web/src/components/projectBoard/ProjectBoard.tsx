@@ -1,12 +1,18 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, LayoutGridIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  LayoutGridIcon,
+  PinIcon,
+} from "lucide-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { ProjectFavicon } from "../ProjectFavicon";
-import type { ProjectBoardCard } from "./projectBoard.logic";
+import type { ProjectBoardCard, ProjectBoardThreadState } from "./projectBoard.logic";
 
 const PROJECT_BOARD_KEY = "t3code:sidebar:project-board";
 const CARD_THREAD_LIMIT = 5;
@@ -18,6 +24,10 @@ export function useProjectBoardEnabled() {
 
 export function ProjectBoard(props: {
   readonly cards: readonly ProjectBoardCard[];
+  readonly topThreads: ReadonlyArray<{
+    readonly thread: EnvironmentThreadShell;
+    readonly state: ProjectBoardThreadState | null;
+  }>;
   readonly onOpenCard: (card: ProjectBoardCard) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onShowList: () => void;
@@ -25,6 +35,32 @@ export function ProjectBoard(props: {
   const gt = useGT();
   return (
     <section className="flex flex-col gap-2 px-2 pb-2" data-testid="sidebar-project-board">
+      {props.topThreads.length > 0 ? (
+        <ul className="flex flex-col" data-testid="sidebar-project-board-top">
+          {props.topThreads.map(({ thread, state }) => (
+            <li key={`${thread.environmentId}:${thread.id}`}>
+              <button
+                type="button"
+                onClick={() => props.onOpenThread(thread)}
+                className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border bg-card/40 px-2.5 py-2 text-left text-sm font-medium hover:bg-accent"
+              >
+                <PinIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 truncate">{thread.title}</span>
+                {state === null ? null : (
+                  <span
+                    role="img"
+                    aria-label={state === "waiting" ? gt`waiting` : gt`working`}
+                    className={cn(
+                      "ml-auto size-1.5 shrink-0 rounded-full",
+                      state === "waiting" ? "bg-warning" : "bg-success",
+                    )}
+                  />
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="flex items-center justify-between px-2">
         <h3 className="text-2xs font-medium text-muted-foreground uppercase">{gt`Projects`}</h3>
         <button
