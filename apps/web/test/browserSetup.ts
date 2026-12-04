@@ -19,6 +19,8 @@ declare module "vite-plus/test/browser" {
 // Setup runs before those imports.
 localStorage.clear();
 sessionStorage.clear();
+// The sidebar opens on project cards by default; tests drive its thread list.
+localStorage.setItem("t3code:sidebar:project-board", "false");
 await Promise.all(
   (await indexedDB.databases()).map(
     ({ name }) =>
