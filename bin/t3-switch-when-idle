@@ -1170,7 +1170,7 @@ def main():
         p.add_argument("--rollback-to", help="build or .AppImage path to go back to (PATH default: the running build)")
         p.add_argument("--rollback-sha256", help="pin for --rollback-to PATH")
         p.add_argument("--max-busy", type=nonnegative_int, default=0, help="maximum busy runs during the quiet interval")
-        p.add_argument("--wake", help="thread to send the result to (default Agent Zero)")
+        p.add_argument("--wake", help="thread to send the result to (default the fork owner, Loom)")
         if name == "run":
             p.add_argument("--instance")
     sub.add_parser("idle").add_argument("--instance")
