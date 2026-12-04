@@ -3,11 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { makeThreadFixture } from "../../test-fixtures";
-import {
-  buildProjectBoardCards,
-  OTHER_PROJECTS_CARD_KEY,
-  projectBoardTopThreads,
-} from "./projectBoard.logic";
+import { buildProjectBoardCards, OTHER_PROJECTS_CARD_KEY } from "./projectBoard.logic";
 
 const environmentId = EnvironmentId.make("environment-local");
 const running = {
@@ -97,22 +93,29 @@ describe("buildProjectBoardCards", () => {
   });
 });
 
-describe("projectBoardTopThreads", () => {
-  it("puts pinned threads of no project above the cards, and only there", () => {
-    const scratch = { ...group("scratch", false), isScratch: true } as SidebarProjectSnapshot;
-    const groups = [scratch, group("siso", true), group("t3", false)];
+describe("a house's lead", () => {
+  it("tops its project's card whatever it is doing, and is not listed twice", () => {
+    const groups = [group("halo", true), group("t3", false)];
     const threads = [
-      thread("agent-zero", "scratch", { pinnedAt: "2026-11-28T16:16:15.267Z", runtime: running }),
-      thread("loose-chat", "scratch", { runtime: running }),
-      thread("t3-owner", "t3", { pinnedAt: "2026-12-03T20:11:57.523Z", runtime: running }),
-      thread("siso-owner", "siso", { pinnedAt: "2026-12-03T20:11:56.948Z" }),
+      thread("halo-lead", "halo", { pinnedAt: "2026-12-04T05:10:00.000Z" }),
+      thread("halo-forge", "halo", { pinnedAt: "2026-12-03T20:00:00.000Z", runtime: running }),
+      thread("agent-zero", "t3", { pinnedAt: "2026-11-28T16:16:15.267Z", runtime: running }),
     ];
-    const top = projectBoardTopThreads({ groups, threads });
-    expect(top.map((entry) => entry.thread.id)).toEqual(["agent-zero"]);
-    const cards = buildProjectBoardCards({ groups, threads, delegatedUnderParent: new Set() });
-    expect(cards.flatMap((card) => card.threads.map((entry) => entry.thread.id))).toEqual([
-      "loose-chat",
-      "t3-owner",
+    const cards = buildProjectBoardCards({
+      groups,
+      threads,
+      delegatedUnderParent: new Set(),
+      leadThreadIdOf: (candidate) => (candidate.displayName === "HALO" ? "halo-lead" : null),
+    });
+    expect(
+      cards.map((card) => [
+        card.key,
+        card.lead?.thread.id ?? null,
+        card.threads.map((entry) => entry.thread.id),
+      ]),
+    ).toEqual([
+      ["group:halo", "halo-lead", ["halo-forge"]],
+      [OTHER_PROJECTS_CARD_KEY, null, ["agent-zero"]],
     ]);
   });
 });
