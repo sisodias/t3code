@@ -212,6 +212,26 @@ async function requestThreadUnpinConfirmation(input: {
   );
 }
 
+/** A pinned thread is a standing agent; settling one takes a yes from the person. */
+async function requestPinnedSettleConfirmation(input: {
+  pinned: boolean;
+  title: string | null;
+  confirm: ((message: string) => Promise<boolean>) | null;
+}) {
+  const { confirm } = input;
+  if (!input.pinned || confirm === null) return AsyncResult.success(true);
+  return settlePromise(() =>
+    confirm(
+      [
+        input.title === null
+          ? m(msg('Settle pinned thread "this thread"?'))
+          : m(msg`Settle pinned thread "${{ title: input.title }}"?`),
+        m(msg("It is a standing agent. Settling it takes it off your open threads.")),
+      ].join("\n"),
+    ),
+  );
+}
+
 export async function navigateAfterThreadDeletion(navigate: () => Promise<void>) {
   const result = await settlePromise(navigate);
   if (result._tag === "Failure") {
@@ -856,6 +876,14 @@ export function useThreadActions() {
       );
     }
     const resolved = resolveThreadTarget(target);
+    const localApi = readLocalApi();
+    const confirmation = await requestPinnedSettleConfirmation({
+      pinned: resolved?.thread.pinnedAt != null,
+      title: resolved?.thread.title ?? null,
+      confirm: localApi ? (message) => localApi.dialogs.confirm(message) : null,
+    });
+    if (confirmation._tag === "Failure") return confirmation;
+    if (!confirmation.value) return AsyncResult.failure(Cause.interrupt());
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
     const undoPlan = ThreadUndo.planThreadUndo("settle", resolved?.thread);

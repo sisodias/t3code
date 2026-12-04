@@ -270,6 +270,8 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { LinkedMachinesSidebar } from "./fleet/LinkedMachinesSidebar";
 import { ProjectBoard, ProjectBoardNav, useProjectBoardEnabled } from "./projectBoard/ProjectBoard";
+import { houseOfProject } from "./house/houseBoard.logic";
+import { useHouseFleet } from "./house/useHouseFleet";
 import { buildProjectBoardCards } from "./projectBoard/projectBoard.logic";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
@@ -1143,6 +1145,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
   const scopeGroups = pickableProjectGroups(projectGroups);
+  // fleet.json names each house's lead; any pinned project's folder lets its machine read it.
+  const boardFleetSource = scopeGroups.find((group) => group.pinned && !group.isScratch) ?? null;
+  const houseFleet = useHouseFleet(
+    boardFleetSource?.environmentId ?? null,
+    boardFleetSource?.workspaceRoot ?? null,
+  );
   const archivedProjectKeys = new Set(
     projectGroups.filter((project) => project.archived).map((project) => project.projectKey),
   );
@@ -3496,12 +3504,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               groups: scopeGroups,
               threads: listedThreads,
               delegatedUnderParent,
+              leadThreadIdOf: (group) =>
+                group.environmentId === boardFleetSource?.environmentId
+                  ? (houseFleet.fleet.ownerThreadByHouse.get(
+                      houseOfProject(houseFleet.fleet, group.displayName),
+                    ) ?? null)
+                  : null,
             })}
-            onOpenCard={(keys) => {
+            onOpenCard={(card) => {
               // The board mounts no thread rows, so the open thread's reveal never
               // settles and would widen the chosen project back to all projects.
               completeSidebarRouteReveal(routeReveal);
-              setProjectScopeKeys(keys);
+              setProjectScopeKeys(card.scopeKeys);
+              if (card.group !== null) {
+                void router.navigate({
+                  to: "/house/$environmentId/$projectId",
+                  params: { environmentId: card.group.environmentId, projectId: card.group.id },
+                });
+              }
             }}
             onOpenThread={(thread) =>
               void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
