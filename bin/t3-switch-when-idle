@@ -77,7 +77,7 @@ ROLLBACK = {"noqueue": "stock", "stock": "noqueue", "livebg": "noqueue"}
 # Builds named by path (--to PATH); switch.sh gets their path instead of a name.
 BY_PATH = set()
 SWITCH = Path(__file__).resolve().parent / "t3-switch-launchers"
-AGENT_ZERO = "mcp:launch:c2c020beb76b5d8fed3d349cf41caca797f486e1d2a2662caebec2314a656d82"
+NOTIFY_THREAD = "mcp:launch:2cd0c7c721647ce09f88f16e771674f2737c5cae1e834e0d4c434ac047e8a0f3"
 ACTIVE = ("preparing", "starting", "running", "waiting")
 UNIT = "t3-switch-noqueue"
 LIVE = {
@@ -92,7 +92,7 @@ LIVE = {
     "switch": str(SWITCH),
     "switch_env": {},
     "cli": str(HOME / ".t3/bin/t3"),
-    "wake": [str(HOME / ".t3/bin/t3"), "thread", "send", AGENT_ZERO],
+    "wake": [str(HOME / ".t3/bin/t3"), "thread", "send", NOTIFY_THREAD],
     "log_dir": str(HOME / ".local/state/t3-switch"),
     "quiet_s": 90,
     "max_busy": 0,
@@ -1047,7 +1047,7 @@ def cmd_prove(args):
                     "T3CODE_PORT": str(port), "T3CODE_DISABLE_AUTO_UPDATE": "1", "T3CODE_TELEMETRY_ENABLED": "false"},
         "hidden_ws": "special:t3switch-test", "show_ws": "special:t3switch-test-final",
         "switch_env": {"HOME": str(home), "PATH": f"{stub}:{os.environ.get('PATH', '/usr/bin:/bin')}"},
-        "wake": [str(root / "wake"), "thread", "send", AGENT_ZERO],
+        "wake": [str(root / "wake"), "thread", "send", NOTIFY_THREAD],
         "log_dir": str(root / "log"), "give_up_s": 1800,
     }
     (root / "clean.json").write_text(json.dumps(base, indent=2))

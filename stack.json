@@ -14,7 +14,7 @@
   "lane": "~/SISO_Workspace/_data/worktrees/t3code/siso-build",
   "installs": "~/.local/share/t3code",
   "update_feed": "pingdotgg/t3code",
-  "notify_thread": "mcp:launch:c2c020beb76b5d8fed3d349cf41caca797f486e1d2a2662caebec2314a656d82",
+  "notify_thread": "mcp:launch:2cd0c7c721647ce09f88f16e771674f2737c5cae1e834e0d4c434ac047e8a0f3",
   "toolchain": [
     "mise",
     "exec",
