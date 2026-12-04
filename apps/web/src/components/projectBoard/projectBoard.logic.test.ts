@@ -3,7 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { makeThreadFixture } from "../../test-fixtures";
-import { buildProjectBoardCards, OTHER_PROJECTS_CARD_KEY } from "./projectBoard.logic";
+import {
+  buildProjectBoardCards,
+  OTHER_PROJECTS_CARD_KEY,
+  projectBoardTopThreads,
+} from "./projectBoard.logic";
 
 const environmentId = EnvironmentId.make("environment-local");
 const running = {
@@ -90,5 +94,25 @@ describe("buildProjectBoardCards", () => {
       now: "2026-12-03T12:00:00.000Z",
     });
     expect(cards.map((card) => card.key)).toEqual(["group:siso"]);
+  });
+});
+
+describe("projectBoardTopThreads", () => {
+  it("puts pinned threads of no project above the cards, and only there", () => {
+    const scratch = { ...group("scratch", false), isScratch: true } as SidebarProjectSnapshot;
+    const groups = [scratch, group("siso", true), group("t3", false)];
+    const threads = [
+      thread("agent-zero", "scratch", { pinnedAt: "2026-11-28T16:16:15.267Z", runtime: running }),
+      thread("loose-chat", "scratch", { runtime: running }),
+      thread("t3-owner", "t3", { pinnedAt: "2026-12-03T20:11:57.523Z", runtime: running }),
+      thread("siso-owner", "siso", { pinnedAt: "2026-12-03T20:11:56.948Z" }),
+    ];
+    const top = projectBoardTopThreads({ groups, threads });
+    expect(top.map((entry) => entry.thread.id)).toEqual(["agent-zero"]);
+    const cards = buildProjectBoardCards({ groups, threads, delegatedUnderParent: new Set() });
+    expect(cards.flatMap((card) => card.threads.map((entry) => entry.thread.id))).toEqual([
+      "loose-chat",
+      "t3-owner",
+    ]);
   });
 });
