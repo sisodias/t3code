@@ -72,6 +72,7 @@ import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3too
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
 import {
@@ -491,6 +492,22 @@ export const modelCatalogSwitchedByOptions = (
     }),
   );
 };
+
+export const requireSpawnCapacity = Effect.fn("mcp.requireSpawnCapacity")(function* (
+  provider: ServerProvider | undefined,
+  model: string,
+) {
+  if (!provider) return;
+  const window = exhaustedUsageWindow(provider, DateTime.toEpochMillis(yield* DateTime.now), model);
+  if (window) {
+    return yield* failure(
+      "provider_unavailable",
+      `Provider ${provider.instanceId} has exhausted its ${window.label} quota for ${model}.` +
+        (window.resetsAt ? ` Resets at ${window.resetsAt}.` : "") +
+        " Select an available plan or wait for quota to reset.",
+    );
+  }
+});
 
 /** A provider that lists no models accepts any slug. */
 export const requireAdvertisedModel = (provider: ServerProvider, model: string) => {
@@ -1806,10 +1823,9 @@ const make = Effect.gen(function* () {
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
     /** Receipt replays bypass current settings because they start no work. Dispatch must reuse the checked command ID. */
-    readonly skipProjectEnablementFilter?: boolean;
-    /** A retry replays its accepted command; refusing it here would lose that replay. */
-    readonly skipAgentModeRefusal?: boolean;
+    readonly replayingAcceptedRequest?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
     const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
@@ -1839,12 +1855,20 @@ const make = Effect.gen(function* () {
       ];
       for (const candidate of orderedCandidates) {
         const enabledForProject =
-          input.skipProjectEnablementFilter === true ||
+          input.replayingAcceptedRequest === true ||
           (yield* threadManagement.isProviderInstanceEnabledForProject({
             projectId: input.parent.thread.projectId,
             instanceId: candidate.instanceId,
           }));
-        if (enabledForProject) {
+        const candidateModel =
+          input.target?.model ??
+          (candidate.instanceId === input.parent.thread.modelSelection.instanceId
+            ? input.parent.thread.modelSelection.model
+            : candidate.models[0]?.slug);
+        if (
+          enabledForProject &&
+          (input.replayingAcceptedRequest || !exhaustedUsageWindow(candidate, now, candidateModel))
+        ) {
           instanceId = candidate.instanceId;
           break;
         }
@@ -1854,7 +1878,7 @@ const make = Effect.gen(function* () {
           "provider_unavailable",
           healthyCandidates.length === 0
             ? `No available V2 provider instance for driver ${requestedDriver}.`
-            : `No instance of driver ${requestedDriver} is enabled for this project.`,
+            : `No eligible instance of driver ${requestedDriver} has available quota for this project.`,
         );
       }
     }
@@ -1900,6 +1924,7 @@ const make = Effect.gen(function* () {
         `Provider ${instanceId} has no model available for inheritance.`,
       );
     }
+    if (!input.replayingAcceptedRequest) yield* requireSpawnCapacity(provider, model);
     const optionCatalogModel =
       requestedModel === undefined
         ? undefined
@@ -1915,7 +1940,7 @@ const make = Effect.gen(function* () {
       input.target?.options,
       optionCatalogModel,
     );
-    if (input.skipAgentModeRefusal !== true) {
+    if (input.replayingAcceptedRequest !== true) {
       yield* refuseAgentModePick({
         callerRuntimeMode: input.parent.thread.runtimeMode,
         picked: requestedOptions,
@@ -3089,8 +3114,7 @@ const make = Effect.gen(function* () {
         target: input.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        replayingAcceptedRequest: isRetryOfAcceptedDelegation,
       });
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
@@ -3517,8 +3541,7 @@ const make = Effect.gen(function* () {
                       },
                 providers,
                 cwd,
-                skipProjectEnablementFilter: isRetryOfAcceptedCreation,
-                skipAgentModeRefusal: isRetryOfAcceptedCreation,
+                replayingAcceptedRequest: isRetryOfAcceptedCreation,
               });
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
