@@ -10,6 +10,7 @@ import type {
 import {
   latestExecutedRun,
   latestRootProviderFailure,
+  latestRootProviderFailureItem,
   orchestrationV2WorktreePending,
   runRanAfter,
   usageLimitBlockedRun,
@@ -236,6 +237,21 @@ import {
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
+import { BUNDLED_MODEL_MANIFEST } from "../provider/ModelManifest.ts";
+
+/** Claude Code reports "API Error: <model>'s safeguards flagged this session/message". */
+const SAFEGUARD_REFUSAL = /safeguards flagged/i;
+const SAFEGUARD_FALLBACK_MESSAGE_PREFIX = "safeguard-fallback:";
+
+function modelDisplayName(selection: ModelSelection): string {
+  for (const catalog of Object.values(BUNDLED_MODEL_MANIFEST.providers ?? {})) {
+    const match = catalog.models.find(
+      (model) => model.slug === selection.model || model.aliases?.includes(selection.model),
+    );
+    if (match !== undefined) return match.name;
+  }
+  return selection.model;
+}
 
 const isMessageQuestionAnswer = Schema.is(
   Schema.Union([TrimmedNonEmptyString, Schema.NonEmptyArray(TrimmedNonEmptyString)]),
@@ -3877,6 +3893,120 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     }
   });
+
+  // When Claude's safeguards refuse a turn, move the thread to the configured fallback model and
+  // send the same message again, once. The resend is marked by its message id, so it never falls
+  // back again, and a replayed run end finds the resend already there.
+  const fallBackFromSafeguardRefusal = Effect.fn("Orchestrator.fallBackFromSafeguardRefusal")(
+    function* (threadId: ThreadId, runId: RunId) {
+      const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+      const fallback = settings.safeguardFallbackModelSelection;
+      if (fallback === null) return;
+      const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "turnItems"], {
+        turnItemRunIds: [runId],
+      });
+      const run = projection.runs.find((candidate) => candidate.id === runId);
+      if (
+        run === undefined ||
+        run.userMessageId.startsWith(SAFEGUARD_FALLBACK_MESSAGE_PREFIX) ||
+        latestExecutedRun(projection.runs)?.id !== run.id ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null
+      ) {
+        return;
+      }
+      const failureItem = latestRootProviderFailureItem(run, projection.turnItems);
+      if (failureItem === null || !SAFEGUARD_REFUSAL.test(failureItem.failure.message)) return;
+      const refusedBy = yield* Effect.option(providerAdapters.get(run.providerInstanceId));
+      if (Option.isNone(refusedBy) || refusedBy.value.driver !== "claudeAgent") return;
+      const current = projection.thread.modelSelection;
+      if (current.instanceId === fallback.instanceId && current.model === fallback.model) return;
+      if (
+        !resolveProjectProviderInstanceEnabled(
+          settings,
+          projection.thread.projectId,
+          fallback.instanceId,
+        ) ||
+        Option.isNone(yield* Effect.option(providerAdapters.get(fallback.instanceId)))
+      ) {
+        return;
+      }
+      const resendId = MessageId.make(`${SAFEGUARD_FALLBACK_MESSAGE_PREFIX}${run.id}`);
+      const { messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
+        messageIds: [run.userMessageId, resendId],
+      });
+      if (messages.some((message) => message.id === resendId)) return;
+      const message = messages.find((candidate) => candidate.id === run.userMessageId);
+      if (message === undefined) return;
+
+      yield* dispatchWithReceiptEffect({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`command:safeguard-fallback:select:${run.id}`),
+        threadId,
+        modelSelection: fallback,
+      });
+      const now = yield* DateTime.now;
+      yield* writeSystemEvents([
+        {
+          type: "turn-item.updated",
+          threadId,
+          runId: run.id,
+          ...(failureItem.nodeId === null ? {} : { nodeId: failureItem.nodeId }),
+          providerInstanceId: run.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: idAllocator.derive.runSignalTurnItem({
+              runId: run.id,
+              signal: "safeguard-fallback",
+            }),
+            threadId,
+            runId: run.id,
+            nodeId: failureItem.nodeId,
+            providerThreadId: failureItem.providerThreadId,
+            providerTurnId: failureItem.providerTurnId,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: Math.max(0, ...projection.turnItems.map((item) => item.ordinal)) + 1,
+            type: "system_notice" as const,
+            status: "completed" as const,
+            title: "Switched model after a safeguard refusal",
+            message: `Claude's safeguards refused this message. Switched to ${modelDisplayName(fallback)} and sent it again.`,
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+          },
+        },
+      ]);
+      yield* dispatchWithReceiptEffect({
+        type: "message.dispatch",
+        commandId: CommandId.make(`command:safeguard-fallback:${run.id}`),
+        threadId,
+        messageId: resendId,
+        modelSelection: fallback,
+        text: message.text,
+        ...(message.context ? { context: message.context } : {}),
+        attachments: message.attachments,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: message.createdBy,
+        creationSource: message.creationSource,
+        ...(message.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: message.scheduledTaskId }),
+        ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+        ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+      });
+    },
+    (effect, threadId, runId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to fall back after a safeguard refusal", {
+            threadId,
+            runId,
+            cause,
+          }),
+        ),
+      ),
+  );
 
   const resumeQueuedRuns = Effect.gen(function* () {
     const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
@@ -9414,6 +9544,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               "attempts",
               "providerThreads",
               "providerTurns",
+              "providerSessions",
             ])
             .pipe(
               Effect.mapError(
@@ -9519,6 +9650,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : sourceProjection.runs.filter(
             (candidate) => sourceRun === null || candidate.ordinal > sourceRun.ordinal,
           );
+    const sourceProviderTurn = sourceProjection?.providerTurns.find(
+      (turn) => turn.id === sourceProviderTurnId,
+    );
+    // A fork from the provider thread's newest turn forks the session head, which every native fork supports.
+    const rolledBackRunIds = new Set(
+      sourceRunsAfterFork.filter((run) => run.status === "rolled_back").map((run) => run.id),
+    );
+    const forkFromSpecificTurn =
+      sourceProviderTurn === undefined
+        ? sourceRunsAfterFork.length > 0
+        : (sourceProjection?.providerTurns.some(
+            (turn) =>
+              turn.providerThreadId === sourceProviderTurn.providerThreadId &&
+              turn.ordinal > sourceProviderTurn.ordinal &&
+              !sourceProjection.attempts.some(
+                (attempt) =>
+                  attempt.id === turn.runAttemptId && rolledBackRunIds.has(attempt.runId),
+              ),
+          ) ?? false);
+    // Agents can advertise native forks only when a session negotiates them.
+    const forkCapabilities =
+      sourceProjection?.providerSessions.find(
+        (session) =>
+          session.id === sourceProviderThread?.providerSessionId &&
+          session.providerInstanceId === modelSelection.instanceId,
+      )?.capabilities ?? capabilities;
+    // Without truncation, rolling back a later run swaps in an empty native session.
+    const sourceSessionLostForkHistory =
+      !forkCapabilities.checkpointing.providerCanRollbackConversation &&
+      sourceRunsAfterFork.some((run) => run.status === "rolled_back");
     const forkExecution =
       pendingForkTransfer === undefined || sourceRun === null
         ? null
@@ -9527,15 +9688,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               commandId: command.commandId,
               threadId: command.threadId,
               providerInstanceId: modelSelection.instanceId,
-              capabilities,
+              capabilities: forkCapabilities,
               sameProvider:
                 pendingForkTransfer.sourceProviderInstanceId === modelSelection.instanceId,
-              hasStrongNativeSource: sourceProviderThread?.nativeThreadRef?.strength === "strong",
-              hasNativeTurnBoundary:
-                sourceProjection?.providerTurns.find((turn) => turn.id === sourceProviderTurnId)
-                  ?.nativeTurnRef != null,
+              hasStrongNativeSource:
+                sourceProviderThread?.nativeThreadRef?.strength === "strong" &&
+                !sourceSessionLostForkHistory,
+              hasNativeTurnBoundary: sourceProviderTurn?.nativeTurnRef != null,
               sourceRunStatus: sourceRun.status,
-              fromSpecificTurn: sourceRun !== null,
+              fromSpecificTurn: forkFromSpecificTurn,
               sourceBusy: sourceRunsAfterFork.some(isActiveRun),
             }),
           );
@@ -9548,8 +9709,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           providerInstanceId: modelSelection.instanceId,
-          capabilities,
-          fromSpecificTurn: sourceRun !== null,
+          capabilities: forkCapabilities,
+          fromSpecificTurn: forkFromSpecificTurn,
         }),
       );
     }
@@ -17952,6 +18113,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               Effect.logWarning("Failed to start the next queued V2 run", { threadId, cause }),
             ),
           );
+        if (run.status === "failed") {
+          yield* threadDispatch.withLock(threadId, fallBackFromSafeguardRefusal(threadId, run.id));
+        }
       }
       yield* updateDelegatedParentTask(threadId, run.id);
     },
