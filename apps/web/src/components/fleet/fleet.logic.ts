@@ -195,7 +195,12 @@ function compareNodes(left: FleetNode, right: FleetNode): number {
  */
 export function buildFleetView(
   machines: ReadonlyArray<FleetMachine>,
-  options: { readonly quietOwnerLimit?: number; readonly quietChildLimit?: number } = {},
+  options: {
+    readonly quietOwnerLimit?: number;
+    readonly quietChildLimit?: number;
+    /** Draw settled owners too, for a caller that already chose which threads to show. */
+    readonly settledOwners?: boolean;
+  } = {},
 ): FleetView {
   const quietOwnerLimit = options.quietOwnerLimit ?? FLEET_QUIET_OWNER_LIMIT;
   const quietChildLimit = options.quietChildLimit ?? FLEET_QUIET_CHILD_LIMIT;
@@ -319,7 +324,10 @@ export function buildFleetView(
     for (const owner of owners) {
       if (owner.live || owner.thread.pinned) {
         shown.push(owner);
-      } else if (!owner.thread.settled && quietShown < quietOwnerLimit) {
+      } else if (
+        (options.settledOwners === true || !owner.thread.settled) &&
+        quietShown < quietOwnerLimit
+      ) {
         quietShown += 1;
         shown.push(owner);
       }

@@ -17,6 +17,11 @@ export interface ProjectBoardCard {
   /** The sidebar scope keys a click on the card selects. */
   readonly scopeKeys: readonly string[];
   readonly openCount: number;
+  /** The house's lead, shown on top of its card whatever it is doing. */
+  readonly lead: {
+    readonly thread: EnvironmentThreadShell;
+    readonly state: ProjectBoardThreadState | null;
+  } | null;
   readonly threads: ReadonlyArray<{
     readonly thread: EnvironmentThreadShell;
     readonly state: ProjectBoardThreadState;
@@ -50,6 +55,8 @@ export function buildProjectBoardCards(input: {
   readonly groups: readonly SidebarProjectSnapshot[];
   readonly threads: readonly EnvironmentThreadShell[];
   readonly delegatedUnderParent: ReadonlySet<string>;
+  /** The lead thread of a pinned project's house, if it has one. */
+  readonly leadThreadIdOf?: (group: SidebarProjectSnapshot) => string | null;
   readonly now?: string;
 }): ProjectBoardCard[] {
   const now = input.now ?? new Date().toISOString();
@@ -70,10 +77,21 @@ export function buildProjectBoardCards(input: {
         member.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
       ),
     );
+    const leadId = group === null ? null : (input.leadThreadIdOf?.(group) ?? null);
+    const leadThread =
+      group === null || leadId === null
+        ? undefined
+        : input.threads.find(
+            (thread) =>
+              thread.id === leadId &&
+              thread.environmentId === group.environmentId &&
+              thread.archivedAt === null,
+          );
     const threads = open.filter((thread) =>
       memberKeys.has(`${thread.environmentId}:${thread.projectId}`),
     );
     const listed = threads.flatMap((thread) => {
+      if (thread === leadThread) return [];
       const state = projectBoardThreadState(thread);
       return state === null ? [] : [{ thread, state }];
     });
@@ -82,6 +100,10 @@ export function buildProjectBoardCards(input: {
       group,
       scopeKeys: members.map((member) => member.projectKey),
       openCount: threads.length,
+      lead:
+        leadThread === undefined
+          ? null
+          : { thread: leadThread, state: projectBoardThreadState(leadThread) },
       threads: [
         ...listed.filter((entry) => entry.state === "waiting"),
         ...listed.filter((entry) => entry.state === "working"),
