@@ -18,7 +18,7 @@ export function useProjectBoardEnabled() {
 
 export function ProjectBoard(props: {
   readonly cards: readonly ProjectBoardCard[];
-  readonly onOpenCard: (scopeKeys: readonly string[]) => void;
+  readonly onOpenCard: (card: ProjectBoardCard) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onShowList: () => void;
 }) {
@@ -48,7 +48,7 @@ export function ProjectBoard(props: {
           >
             <button
               type="button"
-              onClick={() => props.onOpenCard(card.scopeKeys)}
+              onClick={() => props.onOpenCard(card)}
               className="flex w-full min-w-0 items-center gap-2 rounded-t-lg px-2.5 py-2 text-left hover:bg-accent"
             >
               {card.group ? (
@@ -91,7 +91,7 @@ export function ProjectBoard(props: {
                   <li>
                     <button
                       type="button"
-                      onClick={() => props.onOpenCard(card.scopeKeys)}
+                      onClick={() => props.onOpenCard(card)}
                       className="w-full px-2.5 py-1 text-left text-2xs text-muted-foreground hover:text-foreground"
                     >
                       {gt`${{ hidden }} more`}
