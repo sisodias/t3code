@@ -564,6 +564,11 @@ def cmd_run(args):
 
 
 def cmd_trigger(args):
+    # Off since 4 Dec 2026, Shaan: "just tell that nigga to stop restarting my T three ... just kill him ... Don't want him
+    # anymore. We're redesigning the fleet". T3's update offer no longer builds or swaps anything; run `t3-siso-update run`
+    # by hand to build. Undo: remove these three lines.
+    print(f"t3-siso-update: automatic updates are off (offered {args.offered}); nothing built")
+    return 0
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0:
         print(f"{UNIT} is already running")
         return 0
