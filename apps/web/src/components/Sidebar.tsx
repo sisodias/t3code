@@ -270,7 +270,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { LinkedMachinesSidebar } from "./fleet/LinkedMachinesSidebar";
 import { ProjectBoard, ProjectBoardNav, useProjectBoardEnabled } from "./projectBoard/ProjectBoard";
-import { buildProjectBoardCards } from "./projectBoard/projectBoard.logic";
+import { buildProjectBoardCards, projectBoardTopThreads } from "./projectBoard/projectBoard.logic";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -3497,11 +3497,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               threads: listedThreads,
               delegatedUnderParent,
             })}
-            onOpenCard={(keys) => {
+            topThreads={projectBoardTopThreads({ groups: scopeGroups, threads: listedThreads })}
+            onOpenCard={(card) => {
               // The board mounts no thread rows, so the open thread's reveal never
               // settles and would widen the chosen project back to all projects.
               completeSidebarRouteReveal(routeReveal);
-              setProjectScopeKeys(keys);
+              setProjectScopeKeys(card.scopeKeys);
+              if (card.group !== null) {
+                void router.navigate({
+                  to: "/house/$environmentId/$projectId",
+                  params: { environmentId: card.group.environmentId, projectId: card.group.id },
+                });
+              }
             }}
             onOpenThread={(thread) =>
               void navigateToThread(scopeThreadRef(thread.environmentId, thread.id))
