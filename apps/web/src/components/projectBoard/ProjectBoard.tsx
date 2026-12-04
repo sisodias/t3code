@@ -1,7 +1,13 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, FolderIcon, LayoutGridIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  FolderIcon,
+  LayoutGridIcon,
+  PinIcon,
+} from "lucide-react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
@@ -18,7 +24,7 @@ export function useProjectBoardEnabled() {
 
 export function ProjectBoard(props: {
   readonly cards: readonly ProjectBoardCard[];
-  readonly onOpenCard: (scopeKeys: readonly string[]) => void;
+  readonly onOpenCard: (card: ProjectBoardCard) => void;
   readonly onOpenThread: (thread: EnvironmentThreadShell) => void;
   readonly onShowList: () => void;
 }) {
@@ -40,6 +46,7 @@ export function ProjectBoard(props: {
         const working = card.threads.filter((entry) => entry.state === "working").length;
         const waiting = card.threads.length - working;
         const hidden = card.threads.length - CARD_THREAD_LIMIT;
+        const lead = card.lead;
         return (
           <div
             key={card.key}
@@ -48,7 +55,7 @@ export function ProjectBoard(props: {
           >
             <button
               type="button"
-              onClick={() => props.onOpenCard(card.scopeKeys)}
+              onClick={() => props.onOpenCard(card)}
               className="flex w-full min-w-0 items-center gap-2 rounded-t-lg px-2.5 py-2 text-left hover:bg-accent"
             >
               {card.group ? (
@@ -64,6 +71,29 @@ export function ProjectBoard(props: {
               </span>
               <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
             </button>
+            {lead === null ? null : (
+              <button
+                type="button"
+                onClick={() => props.onOpenThread(lead.thread)}
+                className="flex w-full min-w-0 items-center gap-1.5 border-t border-border px-2.5 py-1.5 text-left text-sm font-medium hover:bg-accent"
+                data-project-board-lead={lead.thread.id}
+              >
+                <PinIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 truncate">{lead.thread.title}</span>
+                <span className="ml-auto flex shrink-0 items-center gap-1 text-2xs font-normal text-muted-foreground">
+                  {lead.state === null ? null : (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        lead.state === "waiting" ? "bg-warning" : "bg-success",
+                      )}
+                    />
+                  )}
+                  {gt({ context: "the lead agent of a house" })`Lead`}
+                </span>
+              </button>
+            )}
             {card.threads.length > 0 ? (
               <ul className="flex flex-col border-t border-border py-1">
                 {card.threads.slice(0, CARD_THREAD_LIMIT).map(({ thread, state }) => (
@@ -91,7 +121,7 @@ export function ProjectBoard(props: {
                   <li>
                     <button
                       type="button"
-                      onClick={() => props.onOpenCard(card.scopeKeys)}
+                      onClick={() => props.onOpenCard(card)}
                       className="w-full px-2.5 py-1 text-left text-2xs text-muted-foreground hover:text-foreground"
                     >
                       {gt`${{ hidden }} more`}

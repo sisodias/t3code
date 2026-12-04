@@ -2,7 +2,7 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { FleetMachine, FleetThread } from "./fleet.logic";
-import { linkedSidebarRows } from "./linkedSidebar.logic";
+import { linkedMachineIcons, linkedSidebarRows } from "./linkedSidebar.logic";
 
 const laptop = EnvironmentId.make("environment-laptop");
 const mini = EnvironmentId.make("environment-mini");
@@ -84,5 +84,41 @@ describe("linkedSidebarRows", () => {
     expect(linkedSidebarRows([linked(mini, "mini", [thread(mini, "a")], "unreachable")])).toEqual(
       [],
     );
+  });
+});
+
+describe("linkedMachineIcons", () => {
+  it("gives every linked machine one icon with a live dot, its chats kept behind it", () => {
+    const icons = linkedMachineIcons([
+      {
+        environmentId: laptop,
+        label: "laptop",
+        reach: { kind: "connected" },
+        state: "ready",
+        error: null,
+        threads: [thread(laptop, "local", { activity: "working" })],
+      },
+      linked(mini, "Shaan’s Mac mini", [
+        thread(mini, "agent-zero", { activity: "working" }),
+        thread(mini, "asks", {
+          parentThreadId: ThreadId.make("agent-zero"),
+          attention: "question",
+        }),
+      ]),
+      linked(eric, "Mac mini của Trần", [thread(eric, "eric-owner", { attention: "approval" })]),
+      linked(EnvironmentId.make("environment-cam"), "Camron’s MacBook Pro", [], "unreachable"),
+    ]);
+    expect(
+      icons.map((icon) => [
+        icon.label,
+        icon.initials,
+        icon.dot,
+        icon.rows.map((row) => row.thread.threadId),
+      ]),
+    ).toEqual([
+      ["Shaan’s Mac mini", "SM", "working", ["agent-zero"]],
+      ["Mac mini của Trần", "MM", "attention", ["eric-owner"]],
+      ["Camron’s MacBook Pro", "CM", "offline", []],
+    ]);
   });
 });

@@ -92,3 +92,30 @@ describe("buildProjectBoardCards", () => {
     expect(cards.map((card) => card.key)).toEqual(["group:siso"]);
   });
 });
+
+describe("a house's lead", () => {
+  it("tops its project's card whatever it is doing, and is not listed twice", () => {
+    const groups = [group("halo", true), group("t3", false)];
+    const threads = [
+      thread("halo-lead", "halo", { pinnedAt: "2026-12-04T05:10:00.000Z" }),
+      thread("halo-forge", "halo", { pinnedAt: "2026-12-03T20:00:00.000Z", runtime: running }),
+      thread("agent-zero", "t3", { pinnedAt: "2026-11-28T16:16:15.267Z", runtime: running }),
+    ];
+    const cards = buildProjectBoardCards({
+      groups,
+      threads,
+      delegatedUnderParent: new Set(),
+      leadThreadIdOf: (candidate) => (candidate.displayName === "HALO" ? "halo-lead" : null),
+    });
+    expect(
+      cards.map((card) => [
+        card.key,
+        card.lead?.thread.id ?? null,
+        card.threads.map((entry) => entry.thread.id),
+      ]),
+    ).toEqual([
+      ["group:halo", "halo-lead", ["halo-forge"]],
+      [OTHER_PROJECTS_CARD_KEY, null, ["agent-zero"]],
+    ]);
+  });
+});
