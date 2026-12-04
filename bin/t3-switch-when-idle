@@ -10,7 +10,7 @@ moment, swaps the app itself, and rolls back if the new build does not come up.
   --to PATH (24 Nov 2026) is any AppImage, such as one t3-siso-update built; `arm` pins its sha256 and rolls back to
   the build T3 is running at arm time (or --rollback-to PATH).
   livebg (24 Nov 2026) is noqueue plus a theme's live background page; it rolls back to noqueue. --wake sends the
-  result to that thread instead of Agent Zero (a job that armed the switch wakes itself).
+  result to that thread instead of the fork owner (Loom) (a job that armed the switch wakes itself).
   t3-switch-when-idle idle                  runs mid-turn right now (read-only); exit 0 idle, 1 busy
   t3-switch-when-idle prove                 all three paths on a second T3 (own home, port, hidden windows); live untouched
   --instance FILE (run, idle) points every step at a test instance instead of the live app.
@@ -35,7 +35,7 @@ moment, swaps the app itself, and rolls back if the new build does not come up.
     report the same serverVersion). Not healthy: switch.sh back, quit what came up, start the other build, check it.
     Only then is the final window shown: moved to the workspace the old window was on (focused if the old one was),
     with focus_on_activate set back to the global value. A failed start is never on screen.
- 6. After a healthy start, send one auto resume message to each cut thread. Wake Agent Zero with the result
+ 6. After a healthy start, send one auto resume message to each cut thread. Wake the fork owner (Loom) with the result
     of the switch and each resume send.
  7. Every step is logged with UTC times to ~/.local/state/t3-switch/<start>-<to>.log (and the unit's journal).
 """
@@ -627,7 +627,7 @@ def wake(cfg, log, message):
         except (OSError, subprocess.SubprocessError) as exc:
             log("wake", f"attempt {attempt}: {exc}")
         time.sleep(10)
-    log("wake", "could not reach Agent Zero; the log above is the record")
+    log("wake", "could not reach the wake thread; the log above is the record")
     if cfg["name"] == "live":
         subprocess.run(["notify-send", "-u", "critical", "T3 Code switch", message[:400]], env=hypr_env())
     return False
@@ -715,7 +715,7 @@ def cut_summary(cfg, log, cut, running_build=None, rolled_back=False):
     accepted = set()
     clock = subprocess.check_output(["date", "-u", "+%H:%MZ"], text=True).strip()
     restart = f"is back on {running_build}" if rolled_back else f"restarted onto the {running_build} build"
-    message = (f"[from Agent Zero] T3 {restart} at {clock} and cut your turn. Carry on from where you were; "
+    message = (f"[from Loom, the T3 fork owner] T3 {restart} at {clock} and cut your turn. Carry on from where you were; "
                "check the state of anything you were writing or pushing before you redo it.")
     try:
         with resume_session(cfg, log) as env:
@@ -1008,7 +1008,7 @@ def start_proof_turn(cfg, project, label, log):
 
 
 def prove_receipt(cfg, thread, build, log):
-    prefix = f"[from Agent Zero] T3 {build} at "
+    prefix = f"[from Loom, the T3 fork owner] T3 {build} at "
     with closing(state_db(cfg)) as con:
         rows = con.execute("select payload_json, created_at from orchestration_v2_projection_messages"
                            " where thread_id = ? and role = 'user'", (thread,))
