@@ -17,6 +17,7 @@ import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import { FleetButton } from "../fleet/FleetMenu";
+import { LinkedMachineButtons } from "../fleet/LinkedMachinesSidebar";
 import {
   resolveEnvironmentIdentificationPillLabel,
   resolveSidebarStageBackdropVariant,
@@ -95,7 +96,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
-      <div className="relative z-10 flex shrink-0 items-center">
+      <div className="relative z-10 flex shrink-0 items-center gap-0.5">
+        <LinkedMachineButtons onBackdrop={backdropVariant !== null} />
         <FleetButton onBackdrop={backdropVariant !== null} />
       </div>
     </div>
