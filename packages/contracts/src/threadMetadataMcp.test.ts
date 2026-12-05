@@ -19,4 +19,14 @@ describe("ThreadMetadataMcpUpdateInput", () => {
       decodeUpdate({ action: "regenerate_title", clientRequestId: "metadata-\udc00" }),
     );
   });
+
+  it("takes a card only with the card action", () => {
+    assert.deepEqual(decodeUpdate({ action: "card", card: { now: "Writing tests" } }).card, {
+      now: "Writing tests",
+    });
+    assert.equal(decodeUpdate({ action: "card", card: null }).card, null);
+    assert.throws(() => decodeUpdate({ action: "card" }));
+    assert.throws(() => decodeUpdate({ action: "rename", title: "New", card: { now: "x" } }));
+    assert.throws(() => decodeUpdate({ action: "card", card: { lifespan: "forever" } }));
+  });
 });
