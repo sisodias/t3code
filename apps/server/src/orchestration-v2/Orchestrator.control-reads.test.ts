@@ -1236,6 +1236,67 @@ it.effect("settles only the stopped run's background work, once", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("merges an agent card without moving the thread's activity time", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:agent-card");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-agent-card"),
+      threadId,
+      projectId: ProjectId.make("project:agent-card"),
+      title: "Card owner",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const created = yield* projections.getThreadProjection(threadId);
+    yield* TestClock.adjust("1 minute");
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("card-first"),
+      threadId,
+      agentCard: { role: "Docs worker", lifespan: "task", done: ["Read the code"] },
+    });
+    yield* TestClock.adjust("1 minute");
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("card-second"),
+      threadId,
+      agentCard: { now: "Writing the page" },
+    });
+    const carded = yield* projections.getThreadProjection(threadId);
+    assert.deepEqual(
+      { ...carded.thread.agentCard, updatedAt: undefined },
+      {
+        role: "Docs worker",
+        lifespan: "task",
+        done: ["Read the code"],
+        now: "Writing the page",
+        updatedAt: undefined,
+      },
+    );
+    assert.isTrue(
+      DateTime.toEpochMillis(carded.thread.agentCard!.updatedAt) >
+        DateTime.toEpochMillis(created.thread.createdAt),
+    );
+    assert.deepEqual(carded.thread.updatedAt, created.thread.updatedAt);
+
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("card-clear"),
+      threadId,
+      agentCard: null,
+    });
+    assert.isNull((yield* projections.getThreadProjection(threadId)).thread.agentCard);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("wakes the parent once when its delegated task asks a question", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
