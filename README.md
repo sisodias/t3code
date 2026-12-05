@@ -16,6 +16,7 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | Subscription billing dates in Usage | `siso/usage-billing-dates` | nightly | [upstream idea](https://github.com/pingdotgg/t3code/discussions/43760), [fork PR](https://github.com/sisodias/t3code/pull/8) |
 | safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 | limit-fallback: a turn that hits its seat's usage limit, in any thread or delegated child, is sent again once on `limitFallbackModelSelection` ([fork PR](https://github.com/sisodias/t3code/pull/13)) | `siso/limit-fallback` | safeguard-fallback | SISO-only for now |
+| agent-info: an Info button shows the card each agent writes about itself ([fork PR](https://github.com/sisodias/t3code/pull/15)) | `siso/agent-info` | nightly | SISO-only for now |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
