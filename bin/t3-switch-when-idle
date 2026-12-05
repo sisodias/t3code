@@ -38,7 +38,8 @@ moment, swaps the app itself, and rolls back if the new build does not come up.
     Only then is the final window shown: moved to the workspace the old window was on (focused if the old one was),
     with focus_on_activate set back to the global value. A failed start is never on screen.
  6. After a healthy start, send one auto resume message to each cut thread. Wake the fork owner (Loom) with the result
-    of the switch and each resume send.
+    of the switch and each resume send when it is trouble (not started, stopped, gave up, FAILED, rolled back); a
+    clean switch ("T3 switch done") is written to the log only and wakes nobody (Agent OS v2 step 3, 5 Dec 2026).
  7. Every step is logged with UTC times to ~/.local/state/t3-switch/<start>-<to>.log (and the unit's journal).
 """
 import argparse
@@ -855,7 +856,8 @@ def switch_now(cfg, to, other, log, keeper, waited):
         took = time.monotonic() - began
         gap = time.monotonic() - started + quit_took
         resumes = cut_summary(cfg, log, cut, to)
-        wake(cfg, log, f"T3 switch done: T3 Code is running the {to} build ({BUILDS[to][0].parent.name}, sha256 {BUILDS[to][1][:12]}). "
+        # Success wakes nobody (Agent OS v2 step 3): the notice goes to the log only. Every other result still wakes.
+        log("done", f"T3 switch done: T3 Code is running the {to} build ({BUILDS[to][0].parent.name}, sha256 {BUILDS[to][1][:12]}). "
                        f"Switch took {took:.0f} s: old app quit in {quit_took:.0f} s, new app healthy {up_after:.0f} s after start "
                        f"(no T3 window on screen for about {gap:.0f} s). No rollback. Waited {waited / 60:.0f} min for {cfg['quiet_s']} s "
                        f"within max-busy {cfg['max_busy']}. {resumes} Log: {log.path}")
@@ -1140,10 +1142,12 @@ def cmd_prove(args):
     log("prove", f"live after: {after['summary']}; {'UNCHANGED' if same else 'CHANGED: ' + json.dumps(after)}")
     wakes = (root / "wake.log").read_text() if (root / "wake.log").exists() else "(none)"
     log("prove", f"wakes recorded (not sent):\n{wakes}")
+    # A clean switch wakes nobody: its "T3 switch done" line (and its resume receipt) is in the run's own log only.
+    done = "".join(p.read_text() for p in sorted((root / "log").glob("*-noqueue.log")) if "T3 switch done" in p.read_text())
     # Clean: 0 (switched, no rollback). Forced failure and slow quit: 1 (rolled back, stock healthy again).
     ok = (same and list(results.values()) == [0, 1, 1] and receipts == [True, True]
-          and wakes.count("resume accepted") == 2 and not judge.incidents and shown_right and not left
-          and "No rollback" in wakes
+          and wakes.count("resume accepted") == 1 and "resume accepted" in done and not judge.incidents
+          and shown_right and not left and "No rollback" in done and "T3 switch done" not in wakes
           and "build was not healthy within" in wakes and "took" in wakes and "to quit (limit 0 s)" in wakes)
     log("prove", f"{'PASS' if ok else 'FAIL'}: {results}")
     return 0 if ok else 1
