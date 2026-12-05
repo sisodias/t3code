@@ -396,6 +396,57 @@
           ]
         }
       ]
+    },
+    {
+      "name": "agent-info",
+      "branch": "siso/agent-info",
+      "base": "upstream",
+      "why": "Shaan, 5 Dec 2026: an Info button next to the thread details toggle where each agent fills in what it is, what it's doing, what it has done and pushed. Agents write it with t3_thread_update, action card.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "packages/contracts",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/threadAgentCard.test.ts",
+            "src/threadMetadataMcp.test.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/provider/AgentContextBudget.test.ts",
+            "src/mcp/toolkits/orchestrator/tools.test.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/Orchestrator.control-reads.test.ts",
+            "-t",
+            "merges an agent card"
+          ]
+        },
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "browser",
+            "src/components/chat/ThreadAgentInfo.browser.test.tsx"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
