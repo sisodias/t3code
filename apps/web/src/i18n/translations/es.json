@@ -23161,5 +23161,19 @@
   "fdce7a834dd0dc4e": "Abrir en ventana independiente",
   "3c308ae0ad70a2b1": "Haz clic derecho en un hilo para abrirlo en su propia ventana.",
   "d5955ff43dc976f4": "Ventanas emergentes de hilos",
-  "0419a86dcbff1088": "beta popout emergente separar flotante independiente hilo ventana"
+  "0419a86dcbff1088": "beta popout emergente separar flotante independiente hilo ventana",
+  "c684ee25e620f204": "Información del agente",
+  "eefda10aa3bb3910": "Agente a largo plazo",
+  "7a5b1f3c1636a90d": "Una tarea",
+  "184ef2c4573aad26": "Tarea delegada",
+  "604b316fe77f1241": ["Actualizado ", ["when"]],
+  "f0109e2aa7ef87f9": ["Iniciado ", ["when"]],
+  "22f257d19888e1d5": "Ahora",
+  "5eb8c8980296dbfb": "Siguiente",
+  "2f86bf3c18f50f91": "Publicado",
+  "79ffba6a85bbdf7d": "Este agente aún no ha escrito su ficha. Los agentes la rellenan con t3_thread_update, acción card.",
+  "ee108aaf16281eef": "borrador",
+  "6e9b45b995af4520": "abierta",
+  "7694774f30bd06d2": "fusionada",
+  "4598c88ce585c67f": "cerrada"
 }

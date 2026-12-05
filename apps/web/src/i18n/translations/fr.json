@@ -23268,5 +23268,19 @@
   "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
   "3c308ae0ad70a2b1": "Faites un clic droit sur un fil pour l’ouvrir dans sa propre fenêtre.",
   "d5955ff43dc976f4": "Fenêtres de fil détachées",
-  "0419a86dcbff1088": "beta popout détacher flottante indépendante fil fenêtre"
+  "0419a86dcbff1088": "beta popout détacher flottante indépendante fil fenêtre",
+  "c684ee25e620f204": "Infos sur l'agent",
+  "eefda10aa3bb3910": "Agent permanent",
+  "7a5b1f3c1636a90d": "Une tâche",
+  "184ef2c4573aad26": "Tâche déléguée",
+  "604b316fe77f1241": ["Mis à jour ", ["when"]],
+  "f0109e2aa7ef87f9": ["Démarré ", ["when"]],
+  "22f257d19888e1d5": "En cours",
+  "5eb8c8980296dbfb": "Ensuite",
+  "2f86bf3c18f50f91": "Poussé",
+  "79ffba6a85bbdf7d": "Cet agent n'a pas encore rempli sa fiche. Les agents la remplissent avec t3_thread_update, action card.",
+  "ee108aaf16281eef": "brouillon",
+  "6e9b45b995af4520": "ouverte",
+  "7694774f30bd06d2": "fusionnée",
+  "4598c88ce585c67f": "fermée"
 }

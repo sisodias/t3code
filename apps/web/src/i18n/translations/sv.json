@@ -23002,5 +23002,19 @@
   "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "3c308ae0ad70a2b1": "Högerklicka på en tråd för att öppna den i ett eget fönster.",
   "d5955ff43dc976f4": "Fristående trådfönster",
-  "0419a86dcbff1088": "beta popout lossa flytande fristående tråd fönster"
+  "0419a86dcbff1088": "beta popout lossa flytande fristående tråd fönster",
+  "c684ee25e620f204": "Agentinfo",
+  "eefda10aa3bb3910": "Långsiktig agent",
+  "7a5b1f3c1636a90d": "En uppgift",
+  "184ef2c4573aad26": "Delegerad uppgift",
+  "604b316fe77f1241": ["Uppdaterad ", ["when"]],
+  "f0109e2aa7ef87f9": ["Startad ", ["when"]],
+  "22f257d19888e1d5": "Nu",
+  "5eb8c8980296dbfb": "Härnäst",
+  "2f86bf3c18f50f91": "Pushat",
+  "79ffba6a85bbdf7d": "Den här agenten har inte skrivit sitt kort än. Agenter fyller i det med t3_thread_update, åtgärden card.",
+  "ee108aaf16281eef": "utkast",
+  "6e9b45b995af4520": "öppen",
+  "7694774f30bd06d2": "sammanfogad",
+  "4598c88ce585c67f": "stängd"
 }
