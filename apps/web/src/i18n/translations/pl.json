@@ -24056,9 +24056,5 @@
   "22f257d19888e1d5": "Teraz",
   "5eb8c8980296dbfb": "Dalej",
   "2f86bf3c18f50f91": "Wypchnięte",
-  "79ffba6a85bbdf7d": "Ten agent nie wypełnił jeszcze swojej karty. Agenci wypełniają ją przez t3_thread_update, akcja card.",
-  "ee108aaf16281eef": "szkic",
-  "6e9b45b995af4520": "otwarty",
-  "7694774f30bd06d2": "scalony",
-  "4598c88ce585c67f": "zamknięty"
+  "79ffba6a85bbdf7d": "Ten agent nie wypełnił jeszcze swojej karty. Agenci wypełniają ją przez t3_thread_update, akcja card."
 }

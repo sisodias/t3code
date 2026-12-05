@@ -22147,9 +22147,5 @@
   "22f257d19888e1d5": "Now",
   "5eb8c8980296dbfb": "Next",
   "2f86bf3c18f50f91": "Pushed",
-  "79ffba6a85bbdf7d": "This agent has not written its card yet. Agents fill it in with t3_thread_update, action card.",
-  "ee108aaf16281eef": "draft",
-  "6e9b45b995af4520": "open",
-  "7694774f30bd06d2": "merged",
-  "4598c88ce585c67f": "closed"
+  "79ffba6a85bbdf7d": "This agent has not written its card yet. Agents fill it in with t3_thread_update, action card."
 }
