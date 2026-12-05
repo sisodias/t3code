@@ -14,7 +14,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { threadIssueKeysEqual } from "@t3tools/contracts";
+import { mergeThreadAgentCard, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -869,6 +869,13 @@ function askedForLinkedMachine(
   const normalize = (text: string | undefined) => text?.trim().toLowerCase() ?? "";
   const hint = normalize(card.hint);
   return hint !== "" && hint === normalize(linked.hint) && hint === normalize(linked.linkedLabel);
+}
+
+function isAgentCardOnlyUpdate(
+  command: Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }>,
+): boolean {
+  const { type: _type, commandId: _commandId, threadId: _threadId, agentCard, ...rest } = command;
+  return agentCard !== undefined && Object.values(rest).every((value) => value === undefined);
 }
 
 // A workspace change detaches the session, which can settle the calling run at once. Queuing its
@@ -5563,7 +5570,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
-            updatedAt: now,
+            ...(command.agentCard === undefined
+              ? {}
+              : {
+                  agentCard:
+                    command.agentCard === null
+                      ? null
+                      : mergeThreadAgentCard(thread.agentCard, command.agentCard, now),
+                }),
+            // An agent refreshing its card is not thread activity, so the sidebar keeps its order.
+            updatedAt: isAgentCardOnlyUpdate(command) ? thread.updatedAt : now,
           };
         }
         case "thread.pull-request.link":

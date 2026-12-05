@@ -15109,14 +15109,28 @@
     "+ resultat i ",
     ["files"],
     " ",
-    ["fileCount", "plural", { "one": "fil", "other": "filer" }]
+    [
+      "fileCount",
+      "plural",
+      {
+        "one": "fil",
+        "other": "filer"
+      }
+    ]
   ],
   "3a11ba8042e776cd": [
     ["results"],
     " resultat i ",
     ["files"],
     " ",
-    ["fileCount", "plural", { "one": "fil", "other": "filer" }]
+    [
+      "fileCount",
+      "plural",
+      {
+        "one": "fil",
+        "other": "filer"
+      }
+    ]
   ],
   "3f7cc599f76d9a2b": "Kontrollerar filåtkomst…",
   "1dba319be363366f": "Inga resultat hittades.",
@@ -22268,5 +22282,19 @@
         "other": [["count"], " till väntar utanför det här filtret."]
       }
     ]
-  ]
+  ],
+  "c684ee25e620f204": "Agentinfo",
+  "eefda10aa3bb3910": "Långsiktig agent",
+  "7a5b1f3c1636a90d": "En uppgift",
+  "184ef2c4573aad26": "Delegerad uppgift",
+  "604b316fe77f1241": ["Uppdaterad ", ["when"]],
+  "f0109e2aa7ef87f9": ["Startad ", ["when"]],
+  "22f257d19888e1d5": "Nu",
+  "5eb8c8980296dbfb": "Härnäst",
+  "2f86bf3c18f50f91": "Pushat",
+  "79ffba6a85bbdf7d": "Den här agenten har inte skrivit sitt kort än. Agenter fyller i det med t3_thread_update, åtgärden card.",
+  "ee108aaf16281eef": "utkast",
+  "6e9b45b995af4520": "öppen",
+  "7694774f30bd06d2": "sammanfogad",
+  "4598c88ce585c67f": "stängd"
 }

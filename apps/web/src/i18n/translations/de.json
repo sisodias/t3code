@@ -22496,5 +22496,19 @@
         "other": [["count"], " weitere warten außerhalb dieses Filters."]
       }
     ]
-  ]
+  ],
+  "c684ee25e620f204": "Agent-Info",
+  "eefda10aa3bb3910": "Langfristiger Agent",
+  "7a5b1f3c1636a90d": "Eine Aufgabe",
+  "184ef2c4573aad26": "Delegierte Aufgabe",
+  "604b316fe77f1241": ["Aktualisiert ", ["when"]],
+  "f0109e2aa7ef87f9": ["Gestartet ", ["when"]],
+  "22f257d19888e1d5": "Jetzt",
+  "5eb8c8980296dbfb": "Als Nächstes",
+  "2f86bf3c18f50f91": "Gepusht",
+  "79ffba6a85bbdf7d": "Dieser Agent hat seine Karte noch nicht ausgefüllt. Agenten füllen sie mit t3_thread_update, Aktion card, aus.",
+  "ee108aaf16281eef": "Entwurf",
+  "6e9b45b995af4520": "offen",
+  "7694774f30bd06d2": "gemergt",
+  "4598c88ce585c67f": "geschlossen"
 }
