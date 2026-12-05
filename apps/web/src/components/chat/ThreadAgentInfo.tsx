@@ -1,11 +1,13 @@
 import type { OrchestrationV2AppThread, ThreadPullRequestLink } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
-import { GitBranchIcon, GitPullRequestIcon, InfoIcon } from "lucide-react";
+import { GitBranchIcon, InfoIcon } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 
+import { cn } from "../../lib/utils";
 import type { TaskListPlan } from "../../session-logic";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { PULL_REQUEST_STATE_PRESENTATION } from "../pullRequest/pullRequestIcons";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle } from "../ui/toggle";
@@ -162,19 +164,15 @@ function InfoList({ title, lines }: { readonly title: string; readonly lines: re
 }
 
 function PullRequestLine({ pr }: { readonly pr: ThreadPullRequestLink }) {
-  const gt = useGT();
-  const state = pr.snapshot?.isDraft
-    ? gt`draft`
-    : pr.snapshot?.state === "open"
-      ? gt`open`
-      : pr.snapshot?.state === "merged"
-        ? gt`merged`
-        : pr.snapshot?.state === "closed"
-          ? gt`closed`
-          : null;
+  const m = useMessages();
+  const state = pr.snapshot
+    ? PULL_REQUEST_STATE_PRESENTATION[
+        pr.snapshot.isDraft && pr.snapshot.state === "open" ? "draft" : pr.snapshot.state
+      ]
+    : PULL_REQUEST_STATE_PRESENTATION.open;
   return (
     <li className="flex min-w-0 items-center gap-1.5">
-      <GitPullRequestIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <state.Icon aria-hidden className={cn("size-3.5 shrink-0", state.toneClassName)} />
       <a
         href={pr.url}
         target="_blank"
@@ -183,7 +181,9 @@ function PullRequestLine({ pr }: { readonly pr: ThreadPullRequestLink }) {
       >
         #{pr.number} {pr.snapshot?.title ?? pr.repository}
       </a>
-      {state ? <span className="shrink-0 text-muted-foreground">{state}</span> : null}
+      {pr.snapshot ? (
+        <span className="shrink-0 text-muted-foreground">{m(state.label)}</span>
+      ) : null}
     </li>
   );
 }
