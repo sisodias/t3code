@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as TestConsole from "effect/testing/TestConsole";
 import { Command } from "effect/cli";
+import { lock } from "proper-lockfile";
 import { vi } from "vite-plus/test";
 
 import { cli } from "../binCli.ts";
