@@ -427,6 +427,28 @@
           ]
         }
       ]
+    },
+    {
+      "name": "folder-thread-groups",
+      "branch": "siso/folder-thread-groups",
+      "base": "upstream",
+      "why": "Render thread groups inside project folders when boring sidebar (group by project) is enabled.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "browser",
+            "src/components/Sidebar.browser.test.tsx",
+            "-t",
+            "project folder thread groups"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
