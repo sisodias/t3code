@@ -535,6 +535,214 @@ describe("sidebar settled pagination", () => {
   });
 });
 
+describe("project folder thread groups", () => {
+  const release = { id: "release-v1", name: "Release v1" } as const;
+  const sentAt = (index: number) => `2026-01-01T00:${String(59 - index).padStart(2, "0")}:00.000Z`;
+  const shell = (
+    projectId: ProjectId,
+    index: number,
+    extra: Partial<EnvironmentThreadShell> = {},
+  ) => ({
+    ...threadShell(projectId, index),
+    latestUserMessageAt: sentAt(index),
+    ...extra,
+  });
+
+  async function renderBoring(
+    projects: readonly Project[],
+    threads: readonly EnvironmentThreadShell[],
+  ) {
+    const stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    stack.defer(() => localStorage.removeItem("t3code:sidebar:collapsed-groups"));
+    localStorage.removeItem("t3code:sidebar:collapsed-groups");
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    vi.mocked(useNowMinute).mockReturnValue("2026-01-01T00:00");
+    vi.mocked(useProjects).mockReturnValue([...projects]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([...threads]);
+    vi.mocked(useThreadRouteTarget).mockReset();
+    const screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    return {
+      screen,
+      root: screen.container,
+      [Symbol.asyncDispose]: async () => {
+        await screen[Symbol.asyncDispose]();
+        stack.dispose();
+      },
+    };
+  }
+
+  const headings = (root: HTMLElement) => [
+    ...root.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:"]'),
+  ];
+  const rowKey = (index: number) => `local:thread-${index}`;
+  const row = (root: HTMLElement, index: number) =>
+    root.querySelector<HTMLElement>(`[data-sidebar-row="${rowKey(index)}"]`);
+  const folderRow = (root: HTMLElement, name: string) =>
+    [...root.querySelectorAll<HTMLElement>('[data-sidebar-row^="folder:"]')].find(
+      (element) =>
+        element.dataset.sidebarRow?.endsWith(":more") === false &&
+        element.textContent?.endsWith(name),
+    )!;
+  const heading = (root: HTMLElement) => {
+    const [first] = headings(root);
+    return first!;
+  };
+
+  it("lists a group's members under a heading inside the project folder", async () => {
+    const alpha = project("alpha");
+    await using view = await renderBoring(
+      [alpha],
+      [
+        shell(alpha.id, 0, { group: release }),
+        shell(alpha.id, 1, { group: release }),
+        shell(alpha.id, 2),
+      ],
+    );
+    await expect.element(view.screen.getByText("Release v1")).toBeInTheDocument();
+
+    const [groupHeading, ...others] = headings(view.root);
+    expect(others).toEqual([]);
+    expect(groupHeading!.dataset.sidebarParent).toBe(
+      folderRow(view.root, "alpha").dataset.sidebarRow,
+    );
+    expect(groupHeading!.textContent).toContain("2");
+    const testIds = (ids: readonly number[]) =>
+      ids.map((index) => row(view.root, index)?.dataset.testid);
+    expect(testIds([0, 1, 2])).toEqual([
+      "sidebar-row-outline",
+      "sidebar-row-outline",
+      "sidebar-row-folder",
+    ]);
+    expect(row(view.root, 0)!.dataset.sidebarParent).toBe(groupHeading!.dataset.sidebarRow);
+    expect(row(view.root, 2)!.dataset.sidebarParent).toBe(
+      folderRow(view.root, "alpha").dataset.sidebarRow,
+    );
+  });
+
+  it("collapses and expands the group, and arrow keys walk folder, group and member", async () => {
+    const alpha = project("alpha");
+    await using view = await renderBoring(
+      [alpha],
+      [
+        shell(alpha.id, 0, { group: release }),
+        shell(alpha.id, 1, { group: release }),
+        shell(alpha.id, 2),
+      ],
+    );
+    await expect.element(view.screen.getByText("Release v1")).toBeInTheDocument();
+    const folder = folderRow(view.root, "alpha");
+    const groupHeading = heading(view.root);
+    const focused = () => document.activeElement?.getAttribute("data-sidebar-row");
+
+    await act(() => folder.focus());
+    await userEvent.keyboard("{ArrowRight}");
+    expect(focused()).toBe(groupHeading.dataset.sidebarRow);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(focused()).toBe(rowKey(0));
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(focused()).toBe(groupHeading.dataset.sidebarRow);
+
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(groupHeading.getAttribute("aria-expanded")).toBe("false");
+    await expect.poll(() => row(view.root, 0)).toBeNull();
+    await expect.poll(() => row(view.root, 1)).toBeNull();
+    expect(row(view.root, 2)).not.toBeNull();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(focused()).toBe(folder.dataset.sidebarRow);
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(focused()).toBe(groupHeading.dataset.sidebarRow);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(groupHeading.getAttribute("aria-expanded")).toBe("true");
+    expect(row(view.root, 0)).not.toBeNull();
+    expect(row(view.root, 1)).not.toBeNull();
+  });
+
+  it("gives a group that spans two projects one heading in each folder", async () => {
+    const alpha = project("alpha");
+    const beta = project("beta");
+    await using view = await renderBoring(
+      [alpha, beta],
+      [
+        shell(alpha.id, 0, { group: release }),
+        shell(alpha.id, 1, { group: release }),
+        shell(alpha.id, 2),
+        shell(beta.id, 3, { group: release }),
+        shell(beta.id, 4),
+      ],
+    );
+    await expect.element(view.screen.getByText("Release v1").first()).toBeInTheDocument();
+
+    const found = headings(view.root);
+    const alphaFolder = folderRow(view.root, "alpha").dataset.sidebarRow!;
+    const betaFolder = folderRow(view.root, "beta").dataset.sidebarRow!;
+    expect(found.map((h) => h.dataset.sidebarParent).toSorted()).toEqual(
+      [alphaFolder, betaFolder].toSorted(),
+    );
+    expect(new Set(found.map((h) => h.dataset.sidebarRow)).size).toBe(2);
+    const counts = Object.fromEntries(
+      found.map((h) => [
+        h.dataset.sidebarParent,
+        h.textContent?.replace("Release v1", "").replace(/\D/g, ""),
+      ]),
+    );
+    expect(counts).toEqual({ [alphaFolder]: "2", [betaFolder]: "1" });
+    expect(row(view.root, 3)!.dataset.sidebarParent).toBe(
+      found.find((h) => h.dataset.sidebarParent === betaFolder)!.dataset.sidebarRow,
+    );
+    // The other folder's member is not a duplicate row in the first folder.
+    expect(view.root.querySelectorAll(`[data-sidebar-row="${rowKey(3)}"]`)).toHaveLength(1);
+  });
+
+  it("marks a group the folder preview cuts short and shows the rest on Show more", async () => {
+    const alpha = project("alpha");
+    await using view = await renderBoring(
+      [alpha],
+      Array.from({ length: 8 }, (_, index) =>
+        shell(alpha.id, index, index >= 4 ? { group: release } : {}),
+      ),
+    );
+    await expect.element(view.screen.getByText("Release v1")).toBeInTheDocument();
+    expect(heading(view.root).textContent).toMatch(/Release v1.*2\+$/);
+    expect(row(view.root, 6)).toBeNull();
+
+    await userEvent.click(view.screen.getByRole("button", { name: "Show 2 more", exact: true }));
+    expect(heading(view.root).textContent).toMatch(/Release v1.*4$/);
+    expect(row(view.root, 6)).not.toBeNull();
+    expect(row(view.root, 7)).not.toBeNull();
+  });
+
+  it("keeps a pinned group in Pinned above the folders", async () => {
+    const alpha = project("alpha");
+    const pinnedAt = "2026-01-01T00:00:00.000Z";
+    await using view = await renderBoring(
+      [alpha],
+      [
+        shell(alpha.id, 0, { group: release, pinnedAt, pinOrderKey: "a" }),
+        shell(alpha.id, 1, { group: release, pinnedAt, pinOrderKey: "b" }),
+        shell(alpha.id, 2),
+      ],
+    );
+    await expect.element(view.screen.getByText("Release v1")).toBeInTheDocument();
+
+    const [groupHeading, ...others] = headings(view.root);
+    expect(others).toEqual([]);
+    expect(groupHeading!.dataset.sidebarRow).toMatch(/^group:pinned:/);
+    expect(groupHeading!.dataset.sidebarParent).toBeUndefined();
+    const folder = folderRow(view.root, "alpha");
+    expect(
+      groupHeading!.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(row(view.root, 2)!.dataset.testid).toBe("sidebar-row-folder");
+  });
+});
+
 async function useDesktopViewport() {
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(1280, 800);
