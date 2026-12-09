@@ -4026,7 +4026,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         attachments: message.attachments,
         dispatchMode: { type: "start_immediately" },
         createdBy: message.createdBy,
-        creationSource: message.creationSource,
+        // A provider-sourced message wakes the failed seat's live process and sends no prompt. The
+        // fallback seat has no such process, so the wake would end at once with nothing sent and
+        // leave a session id that seat never saved. Send it as a prompt T3 wrote instead.
+        creationSource:
+          message.createdBy === "agent" && message.creationSource === "provider"
+            ? "server"
+            : message.creationSource,
         ...(message.scheduledTaskId === undefined
           ? {}
           : { scheduledTaskId: message.scheduledTaskId }),
