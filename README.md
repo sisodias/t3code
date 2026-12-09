@@ -17,6 +17,15 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 | limit-fallback: a turn that hits its seat's usage limit, in any thread or delegated child, is sent again once on `limitFallbackModelSelection` ([fork PR](https://github.com/sisodias/t3code/pull/13)) | `siso/limit-fallback` | safeguard-fallback | SISO-only for now |
 | agent-info: an Info button shows the card each agent writes about itself ([fork PR](https://github.com/sisodias/t3code/pull/15)) | `siso/agent-info` | nightly | SISO-only for now |
+| compact-composer-mic: dictation starts from the collapsed phone composer | `siso/compact-composer-mic` | nightly | SISO-only for now |
+| spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
+| thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
+
+Dropped patches. Their branches stay on the fork for reference:
+
+| Patch | Branch | Dropped | Why |
+| --- | --- | --- | --- |
+| one-list: the sidebar lists linked machines' open chats | `siso/one-list` | 9 Dec 2026, v0.1.16-nightly.20261209.5954 | Upstream covers it. Since #49797 every machine on the T3 Connect account connects automatically, and the sidebar lists every connected machine's threads on web, desktop and mobile (`docs/user/thread-sidebar.md`). #51000 also groups related threads across machines. A machine on another account appears once it is added under Settings → Environments. The Fleet button still lists peer-linked machines' agents. |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
@@ -31,13 +40,15 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 5. Runs each patch's tests and the build checks there. Any failure names the patch and keeps the current build.
 6. Builds the arm64 AppImage into `~/.local/share/t3code/siso-<version>-<commit>/`, with `build.json` beside it. The app's update feed points at upstream, so T3 keeps offering new nightlies. The build's glibc ceiling is this machine's glibc (`getconf GNU_LIBC_VERSION`), because node-pty compiles against it.
 7. Pushes the rebased patch branches with `--force-with-lease`, plus `siso/build` and a `siso/<version>-<commit>` tag. Fast-forwards the fork's `main` to the nightly.
-8. Arms `bin/t3-switch-when-idle --to <AppImage>`. That waits until T3 has no turn running, swaps the app, checks it is healthy, and rolls back to the previous build if not.
+8. Stops there by default: the new AppImage waits for Shaan's next restart. Only `run --switch` arms `bin/t3-switch-when-idle --to <AppImage>`, which waits until T3 has no turn running, swaps the app, checks it is healthy, and rolls back to the previous build if not.
 
 Logs, `state.json` and `history.log` are in `~/.local/state/t3-siso-update/`. Results and failures go to `notify_thread` in `stack.json`; a run's `--wake THREAD` overrides it.
 
 Measured files, such as `agentContextBudget.json`, merge with `bin/siso-sum-json`: upstream's new value plus each patch's own growth. The build's budget test then checks the sum.
 
 ## What starts it: T3 offering an update
+
+**Off since 4 Dec 2026.** `t3-siso-update trigger` prints that automatic updates are off and builds nothing (Shaan: stop restarting T3). Build by hand with `t3-siso-update run`. To turn it back on, remove the early `return` in `cmd_trigger`. What follows is how it works when it is on.
 
 Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own update check, which runs at startup and every 4 hours inside T3; SISO adds no timer.
 

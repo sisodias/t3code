@@ -240,26 +240,6 @@
       ]
     },
     {
-      "name": "one-list",
-      "branch": "siso/one-list",
-      "base": "fleet-doing",
-      "why": "Shaan, 2 Dec 2026: \"How can I have Eric's owner streaming directly from his Mac Mini but it shows up in my T3 code on my laptop and on my phone?\" The sidebar lists each linked machine's pinned and unsettled top-level chats, labelled with the machine.",
-      "upstream_pr": null,
-      "tests": [
-        {
-          "cwd": "apps/web",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "--project",
-            "unit",
-            "src/components/fleet/linkedSidebar.logic.test.ts"
-          ]
-        }
-      ]
-    },
-    {
       "name": "usage-billing-dates",
       "branch": "siso/usage-billing-dates",
       "base": "upstream",
