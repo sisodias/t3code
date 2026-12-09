@@ -1,7 +1,7 @@
 import type { EnvironmentId, PeerLinkThreadSummary, ThreadId } from "@t3tools/contracts";
 
 import type { SidebarThreadSummary } from "../../types";
-import { resolveSidebarRowStatus } from "../Sidebar.logic";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 
 /** Why a thread waits on its owner, most urgent first. */
 export type FleetAttention =
@@ -362,7 +362,7 @@ export function isFleetShell(shell: LocalShell): boolean {
 /** A thread of a machine this client is connected to, as its sidebar row reads it. */
 export function fleetThreadFromShell(shell: LocalShell): FleetThread {
   // The helper's own row shows what it waits on; see `helperAttention`.
-  const status = resolveSidebarRowStatus({ ...shell, pendingSubagentRequest: null });
+  const status = resolveThreadListRowStatus({ ...shell, pendingSubagentRequest: null });
   const delegatedFrom = shell.delegatedFrom ?? null;
   const attention: FleetAttention | null =
     status === "approval"
