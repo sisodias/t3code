@@ -113,6 +113,8 @@ const runScenario = (input: {
   readonly failures: Readonly<Record<string, OrchestrationV2ProviderFailure>>;
   /** How many runs end before the thread is checked. */
   readonly expectedRuns: number;
+  /** A background task's completion is sent by the agent's own CLI. */
+  readonly sentBy?: { readonly createdBy: "agent"; readonly creationSource: "provider" };
 }) =>
   Effect.gen(function* () {
     const threadId = ThreadId.make(`thread:limit-fallback:${input.name}`);
@@ -141,8 +143,8 @@ const runScenario = (input: {
         commandId: CommandId.make(`${input.name}:send`),
         threadId,
         messageId: MessageId.make(`${input.name}:user`),
-        createdBy: "user",
-        creationSource: "web",
+        createdBy: input.sentBy?.createdBy ?? "user",
+        creationSource: input.sentBy?.creationSource ?? "web",
         text: USER_TEXT,
         attachments: [],
         dispatchMode: { type: "start_immediately" },
@@ -186,6 +188,35 @@ describe("limit fallback", () => {
         notices(projection).filter((message) => message.startsWith("This model's usage limit")),
         ["This model's usage limit was reached. Switched to GPT-6 Luna and sent it again."],
       );
+    }),
+  );
+
+  // regression: a background task's completion hit the limit; its resend woke no process on the
+  // fallback seat, ended in a second with nothing sent, and the next turn could not resume.
+  it.live("resends a background task's wake as a prompt the fallback seat receives", () =>
+    Effect.gen(function* () {
+      const { projection, captured } = yield* runScenario({
+        name: "wake",
+        fallback: CODEX_MODEL_SELECTION,
+        failures: { [CLAUDE_MODEL_SELECTION.model]: weeklyLimitFailure },
+        expectedRuns: 2,
+        sentBy: { createdBy: "agent", creationSource: "provider" },
+      });
+      assert.deepEqual(
+        projection.runs.map((run) => [run.status, run.modelSelection.instanceId]),
+        [
+          ["failed", CLAUDE_MODEL_SELECTION.instanceId],
+          ["completed", CODEX_MODEL_SELECTION.instanceId],
+        ],
+      );
+      assert.deepEqual(
+        captured.map((turn) => [turn.driver, turn.source]),
+        [
+          [CLAUDE_DRIVER, "agent/provider"],
+          [CODEX_DRIVER, "agent/server"],
+        ],
+      );
+      assert.isTrue(captured[1]?.text.endsWith(USER_TEXT));
     }),
   );
 

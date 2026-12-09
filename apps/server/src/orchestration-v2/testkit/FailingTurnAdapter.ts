@@ -21,6 +21,8 @@ export interface CapturedTurn {
   readonly driver: ProviderDriverKind;
   readonly text: string;
   readonly model: string;
+  /** `createdBy/creationSource`. Claude sends no prompt for an `agent/provider` wake. */
+  readonly source: string;
 }
 
 function unimplemented(driver: ProviderDriverKind, detail: string) {
@@ -100,6 +102,7 @@ export function makeFailingTurnAdapter(input: {
                   driver: input.driver,
                   text: turnInput.message.text,
                   model: turnInput.modelSelection.model,
+                  source: `${turnInput.message.createdBy}/${turnInput.message.creationSource}`,
                 },
               ]);
               const held = input.holdTexts?.includes(turnInput.message.text) === true;
