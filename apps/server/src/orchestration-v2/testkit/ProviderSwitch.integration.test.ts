@@ -29,6 +29,7 @@ import {
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -42,8 +43,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import { CommandPolicyCapabilityUnsupportedError } from "../CommandPolicy.ts";
 import {
+  CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
   ClaudeAgentSdkQueryRunnerError,
   ClaudeAppendSystemPromptFileError,
+  ClaudeConversationNotFoundError,
   ClaudeBackgroundWorkBlocksQueryReplacementError,
   ClaudeProviderCapabilitiesV2,
 } from "../Adapters/ClaudeAdapterV2.ts";
@@ -2375,6 +2378,64 @@ describe("orchestration v2 provider switching", () => {
             }),
         );
       }),
+  );
+
+  // regression: a limit fallback moved a thread to another Claude seat (its own config dir) and
+  // every later turn failed "could not find this conversation to resume".
+  it.live("recovers in a fresh native session when Claude Code cannot find the conversation", () =>
+    Effect.gen(function* () {
+      const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const loseNativeSessionOnce = yield* Ref.make(false);
+      yield* unverifiedReplacementHarness(
+        "lost-claude-conversation",
+        [
+          makeTestAdapter({
+            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+            driver: CLAUDE_DRIVER,
+            capabilities: ClaudeProviderCapabilitiesV2,
+            modelSelection: CLAUDE_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            capturedTurns,
+            loseNativeSessionOnce,
+            // How ClaudeAdapterV2 reports a `--resume` whose session its config dir lacks.
+            lostNativeSessionCause: new ProviderAdapter.ProviderAdapterProtocolError({
+              driver: CLAUDE_DRIVER,
+              detail: CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
+              cause: Cause.fail(
+                new ClaudeAgentSdkQueryRunnerError({
+                  method: "fromAsyncIterable",
+                  cause: new ClaudeConversationNotFoundError({
+                    cause: new Error("Claude Code process exited with code 1"),
+                  }),
+                }),
+              ),
+            }),
+            nativeThreadGeneration: yield* Ref.make(0),
+          }),
+        ],
+        ({ orchestrator, dispatchRequest, awaitSettled }) =>
+          Effect.gen(function* () {
+            yield* dispatchRequest(1, CLAUDE_MODEL_SELECTION);
+            yield* awaitSettled(1);
+            yield* Ref.set(loseNativeSessionOnce, true);
+            yield* dispatchRequest(2, CLAUDE_MODEL_SELECTION);
+            yield* awaitSettled(2);
+
+            const projection = yield* orchestrator.getThreadProjection(threadId);
+            const run2 = projection.runs.at(-1)!;
+            const failure = projection.turnItems.findLast((item) => item.type === "error");
+            assert.equal(
+              run2.status,
+              "completed",
+              `turn 2 failed: ${failure?.type === "error" ? failure.failure.message : "no error item"}`,
+            );
+            const turns = yield* Ref.get(capturedTurns);
+            assert.equal(turns.length, 2);
+            assert.notEqual(turns[1]!.nativeThreadId, turns[0]!.nativeThreadId);
+            assert.isNotEmpty(replacementRecordsFor(projection, run2.id));
+          }),
+      );
+    }),
   );
 
   // regression: #44152 a retry after the replacement failed to open prompted the lost session.
