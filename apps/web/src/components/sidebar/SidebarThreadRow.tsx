@@ -688,6 +688,8 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
+  /** Outline rows: the group's heading sits inside a project folder, so the rows indent with it. */
+  nestedInFolder?: boolean | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
@@ -1803,7 +1805,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
-          (props.dragInGroup ?? outline) && "ps-5",
+          (props.dragInGroup ?? outline) && (props.nestedInFolder ? "ps-9" : "ps-5"),
           outline && "relative",
         )}
       >
@@ -1813,7 +1815,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           <span
             aria-hidden
             className={cn(
-              "pointer-events-none absolute start-3 -top-px bottom-0 w-2",
+              "pointer-events-none absolute -top-px bottom-0 w-2",
+              props.nestedInFolder ? "start-7" : "start-3",
               props.activeGroup
                 ? "text-thread-group opacity-55"
                 : "text-sidebar-foreground opacity-20",

@@ -72,6 +72,19 @@ interface Outline {
   readonly active: boolean;
   readonly collapsed: boolean;
   readonly sharedWakeAt: string | null;
+  /** The tree row the heading hangs under, when it is not a shelf or a top-level section. */
+  readonly parentRow?: string | undefined;
+  /** The heading sits inside a project folder, so it and its rows indent. */
+  readonly nested?: boolean | undefined;
+}
+
+interface FolderThreads {
+  readonly key: string;
+  readonly parentRow: string;
+  /** The threads the folder lists. */
+  readonly threads: readonly Thread[];
+  /** Every active thread of the folder, to tell a group its preview lists in part. */
+  readonly allThreads: readonly Thread[];
 }
 
 /** The group of a heading's row id. Undefined for a thread row. */
@@ -86,6 +99,7 @@ function sidebarOutlines(
   activeKey: string | null,
   projects: ReadonlyMap<string, string>,
   settledThreads: readonly Thread[],
+  folders: readonly FolderThreads[] = [],
 ) {
   const result = new Map<string, Outline>();
   const settledGroups = threadGroups(settledThreads);
@@ -115,6 +129,27 @@ function sidebarOutlines(
       for (const key of keys) result.set(key, outline);
     }
   }
+  // A group that spans projects has a heading in each folder, so the id carries the folder.
+  for (const { key: folderKey, parentRow, threads, allThreads } of folders) {
+    const allGroups = threadGroups(allThreads);
+    for (const [groupId, members] of threadGroups(threads)) {
+      const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
+      const outline = {
+        id: `group:folder:${folderKey}:${groupId}`,
+        group: members[0]!.group!,
+        section: "active" as const,
+        members,
+        partial: (allGroups.get(groupId)?.length ?? 0) > members.length,
+        active: activeKey !== null && keys.includes(activeKey),
+        collapsed: collapsed.has(groupId),
+        differences: groupDifferences(members, projectKey),
+        sharedWakeAt: null,
+        parentRow,
+        nested: true,
+      };
+      for (const key of keys) result.set(key, outline);
+    }
+  }
   return result;
 }
 
@@ -137,6 +172,8 @@ export function useSidebarOutlines(input: {
   readonly projects: ReadonlyMap<string, string>;
   /** Every loaded settled thread, to tell a group the Settled page shows in part. */
   readonly settledThreads: readonly Thread[];
+  /** The boring sidebar's project folders, which list their own active groups. */
+  readonly folders?: ReadonlyArray<FolderThreads> | undefined;
 }) {
   const { routeKey, threadKeys } = input;
   const [stored, setStored] = useLocalStorage(
@@ -163,6 +200,7 @@ export function useSidebarOutlines(input: {
     routeKey,
     input.projects,
     input.settledThreads,
+    input.folders,
   );
   // The route can arrive before its thread loads, so it stays pending until its row is listed.
   const [previousRoute, setPreviousRoute] = useState<string | null>(null);
@@ -260,6 +298,7 @@ export function SidebarThreadGroup(props: {
       // The gap above is padding: the drag preview sums row heights and ignores margins.
       className={cn(
         "flex h-9 shrink-0 list-none items-center gap-1 pt-1",
+        props.outline.nested && "ps-4",
         dragging && "relative z-20 rounded-md bg-sidebar shadow-lg",
       )}
       style={{
@@ -285,7 +324,8 @@ export function SidebarThreadGroup(props: {
         type="button"
         data-sidebar-row={id}
         data-sidebar-parent={
-          section === "active" || section === "pinned" ? undefined : `shelf:${section}`
+          props.outline.parentRow ??
+          (section === "active" || section === "pinned" ? undefined : `shelf:${section}`)
         }
         aria-expanded={!collapsed}
         onClick={props.onToggle}
