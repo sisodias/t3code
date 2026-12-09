@@ -294,9 +294,18 @@ const ACP_CONNECTION_LOST_TAGS = [
   "AcpInputStreamEndedError",
 ] as const;
 
+// Claude Code exits on `--resume` of a session its config dir never saved (another seat's, or one
+// whose first turn sent no prompt). The adapter reports it inside the query's exit Cause.
+const claudeConversationMissing = (error: unknown): boolean =>
+  Predicate.isTagged(error, "ClaudeConversationNotFoundError") ||
+  (Cause.isCause(error)
+    ? claudeConversationMissing(Cause.squash(error))
+    : Predicate.hasProperty(error, "cause") && claudeConversationMissing(error.cause));
+
 const nativeSessionLoadFailed = (error: unknown): boolean =>
   (isAcpRequestError(error) && NATIVE_SESSION_LOAD_METHODS.has(error.method)) ||
   ACP_CONNECTION_LOST_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
+  claudeConversationMissing(error) ||
   (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
 
 /**
