@@ -3549,17 +3549,10 @@ it.effect.each(["steer", "queue"] as const)("follows a %s send to completion", (
         creationSource: "mcp",
       } as const;
       const accepted = yield* threadManagement.sendToThread(input);
-      assert.equal(accepted.delivery, mode === "queue" ? "queued" : "steered");
+      // No queue: a queue-mode send joins the running turn like a steer, with no promotion.
+      assert.equal(accepted.delivery, "steered");
       const active = started[0]!;
-      if (mode === "queue") {
-        yield* orchestrator.dispatch({
-          type: "queued-message.promote-to-steer",
-          commandId: CommandId.make("promote"),
-          threadId,
-          queuedRunId: accepted.run.id,
-          targetRunId: active.runId,
-        });
-      }
+      assert.equal(accepted.run.id, active.runId);
       yield* worker.drain();
 
       const waiting = yield* orchestrator.streamDomainEvents.pipe(
