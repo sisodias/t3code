@@ -23232,5 +23232,15 @@
   "fdce7a834dd0dc4e": "In eigenem Fenster öffnen",
   "3c308ae0ad70a2b1": "Klicke mit der rechten Maustaste auf einen Thread, um ihn in einem eigenen Fenster zu öffnen.",
   "d5955ff43dc976f4": "Thread-Pop-out-Fenster",
-  "0419a86dcbff1088": "beta popout ablösen schwebend eigenständig thread fenster"
+  "0419a86dcbff1088": "beta popout ablösen schwebend eigenständig thread fenster",
+  "c684ee25e620f204": "Agent-Info",
+  "eefda10aa3bb3910": "Langfristiger Agent",
+  "7a5b1f3c1636a90d": "Eine Aufgabe",
+  "184ef2c4573aad26": "Delegierte Aufgabe",
+  "604b316fe77f1241": ["Aktualisiert ", ["when"]],
+  "f0109e2aa7ef87f9": ["Gestartet ", ["when"]],
+  "22f257d19888e1d5": "Jetzt",
+  "5eb8c8980296dbfb": "Als Nächstes",
+  "2f86bf3c18f50f91": "Gepusht",
+  "79ffba6a85bbdf7d": "Dieser Agent hat seine Karte noch nicht ausgefüllt. Agenten füllen sie mit t3_thread_update, Aktion card, aus."
 }

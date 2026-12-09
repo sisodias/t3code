@@ -22867,5 +22867,15 @@
   "fdce7a834dd0dc4e": "Pop out into window",
   "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
   "d5955ff43dc976f4": "Thread pop-out windows",
-  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window"
+  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window",
+  "c684ee25e620f204": "Agent info",
+  "eefda10aa3bb3910": "Long-term agent",
+  "7a5b1f3c1636a90d": "One task",
+  "184ef2c4573aad26": "Delegated task",
+  "604b316fe77f1241": ["Updated ", ["when"]],
+  "f0109e2aa7ef87f9": ["Started ", ["when"]],
+  "22f257d19888e1d5": "Now",
+  "5eb8c8980296dbfb": "Next",
+  "2f86bf3c18f50f91": "Pushed",
+  "79ffba6a85bbdf7d": "This agent has not written its card yet. Agents fill it in with t3_thread_update, action card."
 }
