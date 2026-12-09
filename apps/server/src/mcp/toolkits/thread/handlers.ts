@@ -27,6 +27,7 @@ import type * as ThreadManagement from "../../../orchestration-v2/ThreadManageme
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
+import * as ThreadWorkspace from "../../../project/ThreadWorkspaceService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
@@ -428,6 +429,26 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         }
       }),
     ),
+  ),
+  t3_thread_move: writesThread((input) =>
+    Effect.gen(function* () {
+      const workspaces = yield* ThreadWorkspace.ThreadWorkspaceService;
+      return yield* workspaces
+        .moveWorkspace({
+          threadId: input.threadId,
+          target: {
+            type: "project",
+            projectId: input.projectId,
+            keepFolder: input.folder !== "project_root",
+          },
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({ code: "invalid_request", message: error.reason }),
+          ),
+        );
+    }),
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
