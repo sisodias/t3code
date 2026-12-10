@@ -18,8 +18,9 @@ future. How can we make sure we're keeping T3's upgrades though?"
          fast-forward the fork's main to the nightly
       6. hand the AppImage to t3-switch-when-idle, which swaps T3 once it is idle and rolls back if needed
   t3-siso-update trigger --offered VERSION
-      What T3 runs when it offers an update: starts `run` as the transient systemd user unit
-      t3-siso-update, unless it is already running. `run` skips work it has already done or that
+      What T3 runs when it offers an update: starts `run` (build only, never a restart) as the transient
+      systemd user unit t3-siso-update, unless it is already running, it built one in the last 24 h, or
+      memory is short; the unit is capped at 7 GB and runs at low priority. `run` skips work it has already done or that
       already failed for the same nightly and patch tips.
   t3-siso-update status      the last result
 
@@ -563,22 +564,53 @@ def cmd_run(args):
             git("merge", "--abort", check=False)
 
 
+AUTO_COOLDOWN_S = 24 * 3600   # at most one automatic build a day
+AUTO_MIN_HEADROOM_KIB = 6 * 1024 * 1024  # MemAvailable + SwapFree needed before an automatic build starts
+
+
+def mem_headroom_kib(meminfo="/proc/meminfo"):
+    """MemAvailable + SwapFree in KiB: what a build can take before the laptop starts killing things."""
+    fields = {}
+    for line in Path(meminfo).read_text().splitlines():
+        key, _, rest = line.partition(":")
+        fields[key] = int(rest.split()[0]) if rest.split() else 0
+    return fields.get("MemAvailable", 0) + fields.get("SwapFree", 0)
+
+
+def trigger_gate(state, now, headroom_kib):
+    """Why an automatic build should not start now, or None to start it."""
+    last = state.get("last_auto_trigger")
+    if last is not None and now - last < AUTO_COOLDOWN_S:
+        return f"built automatically {int((now - last) / 3600)}h ago; at most one a day"
+    if headroom_kib < AUTO_MIN_HEADROOM_KIB:
+        return f"only {headroom_kib // 1024} MiB of memory free; waiting for a quieter moment"
+    return None
+
+
 def cmd_trigger(args):
-    # Off since 4 Dec 2026, Shaan: "just tell that nigga to stop restarting my T three ... just kill him ... Don't want him
-    # anymore. We're redesigning the fleet". T3's update offer no longer builds or swaps anything; run `t3-siso-update run`
-    # by hand to build. Undo: remove these three lines.
-    print(f"t3-siso-update: automatic updates are off (offered {args.offered}); nothing built")
-    return 0
+    # Off 4-10 Dec 2026 because the old trigger also swapped T3 mid-session. Back on, Shaan, 10 Dec: "see how we can
+    # auto-upgrade". Build-only: `run` without --switch never restarts T3; the new AppImage waits for his next normal
+    # restart. At most once a day, only with memory to spare, and inside a cgroup capped so it can't OOM the laptop.
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0:
         print(f"{UNIT} is already running")
+        return 0
+    state = load_state()
+    reason = trigger_gate(state, dt.datetime.now(dt.timezone.utc).timestamp(), mem_headroom_kib())
+    if reason:
+        print(f"t3-siso-update: not building {args.offered} now: {reason}")
         return 0
     subprocess.run(["systemctl", "--user", "reset-failed", UNIT], capture_output=True)
     done = subprocess.run(["systemd-run", "--user", f"--unit={UNIT}", "--collect",
                            f"--description=T3 SISO update (T3 offered {args.offered})",
-                           "--property=RuntimeMaxSec=4h", "--setenv=PYTHONUNBUFFERED=1",
+                           "--property=RuntimeMaxSec=4h", "--property=MemoryHigh=5G", "--property=MemoryMax=7G",
+                           "--property=MemorySwapMax=2G", "--property=CPUWeight=20", "--property=IOWeight=20",
+                           "--nice=15", "--setenv=PYTHONUNBUFFERED=1",
                            f"--setenv=PATH={os.environ.get('PATH', '')}:{HOME / '.local/bin'}",
                            sys.executable, str(Path(__file__).resolve()), "run", "--offered", args.offered],
                           capture_output=True, text=True)
+    if done.returncode == 0:
+        state["last_auto_trigger"] = dt.datetime.now(dt.timezone.utc).timestamp()
+        save_state(state)
     print((done.stdout + done.stderr).strip())
     return done.returncode
 

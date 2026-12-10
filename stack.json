@@ -137,113 +137,10 @@
       ]
     },
     {
-      "name": "background-page",
-      "branch": "feat/theme-background-page",
-      "base": "video-backgrounds",
-      "why": "A theme can draw a live background page behind the app (sisodias/t3code#2).",
-      "upstream_pr": null,
-      "optional": true,
-      "tests": [
-        {
-          "cwd": "apps/server",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "src/environmentTheme.test.ts"
-          ]
-        },
-        {
-          "cwd": "apps/web",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "--project",
-            "unit",
-            "src/themeBackground.test.ts",
-            "src/themeBackgroundPage.test.ts"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "fleet",
-      "branch": "siso/fleet",
-      "base": "upstream",
-      "why": "Shaan, 24 Nov 2026: \"surely we could have a fleet button up top and you click it and it's a drop down you can see the fleet and what devices they're running on what sub-agents they have underneath them or what they're working on and we can click on them and go through them\"",
-      "upstream_pr": null,
-      "tests": [
-        {
-          "cwd": "apps/server",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "src/peer/PeerLinkThreads.test.ts",
-            "src/ws.test.ts"
-          ]
-        },
-        {
-          "cwd": "apps/web",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "--project",
-            "unit",
-            "src/components/fleet/fleet.logic.test.ts"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "fleet-doing",
-      "branch": "siso/fleet-doing",
-      "base": "fleet",
-      "why": "Shaan, 24 Nov 2026: \"... what sub-agents they have underneath them or what they're working on ...\" Fleet rows say what each agent is doing, and a linked machine's plan limit is named instead of reading \"Stopped\".",
-      "upstream_pr": null,
-      "tests": [
-        {
-          "cwd": "apps/server",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "src/peer/PeerLinkThreads.test.ts",
-            "src/orchestration-v2/ThreadManagementService.test.ts",
-            "src/relay/AgentAwarenessRelay.test.ts"
-          ]
-        },
-        {
-          "cwd": "apps/web",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "--project",
-            "unit",
-            "src/components/fleet/fleet.logic.test.ts"
-          ]
-        },
-        {
-          "cwd": "apps/web",
-          "args": [
-            "vp",
-            "test",
-            "run",
-            "--project",
-            "browser",
-            "src/components/fleet/FleetMenu.browser.test.tsx"
-          ]
-        }
-      ]
-    },
-    {
       "name": "usage-billing-dates",
-      "branch": "siso/usage-billing-dates",
+      "branch": "siso/usage-billing-dates-v2",
       "base": "upstream",
-      "why": "Show each connected subscription’s paid-through or locally recorded billing date on the Usage tab.",
+      "why": "Show each connected subscription’s paid-through or locally recorded billing date on the Usage tab. Shaan, 10 Dec 2026: \"it just doesn't actually work\" - dates now persist in client settings and a detected paid-through date sticks.",
       "upstream_pr": null,
       "tests": [
         {
@@ -379,9 +276,9 @@
     },
     {
       "name": "agent-info",
-      "branch": "siso/agent-info",
+      "branch": "siso/agent-info-v2",
       "base": "upstream",
-      "why": "Shaan, 5 Dec 2026: an Info button next to the thread details toggle where each agent fills in what it is, what it's doing, what it has done and pushed. Agents write it with t3_thread_update, action card.",
+      "why": "Shaan, 5 Dec 2026: an Info button next to the thread details toggle where each agent fills in what it is, what it's doing, what it has done and pushed. Agents write it with t3_thread_update, action card. Shaan, 10 Dec 2026: fold it into Toggle Thread Details as a dropdown that fills itself in (tokens, tasks, subagents, when it was spawned) instead of relying on the agent.",
       "upstream_pr": null,
       "tests": [
         {
@@ -413,6 +310,18 @@
             "src/orchestration-v2/Orchestrator.control-reads.test.ts",
             "-t",
             "merges an agent card"
+          ]
+        },
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "unit",
+            "src/components/chat/threadInfo.logic.test.ts",
+            "src/components/chat/threadDetailsItems.test.ts"
           ]
         },
         {
