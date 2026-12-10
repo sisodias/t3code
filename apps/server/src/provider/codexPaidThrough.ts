@@ -35,6 +35,27 @@ interface CodexBillingIdentity {
   readonly workspaceId: string | undefined;
 }
 
+const PERSONAL_PAID_PLANS = new Set(["plus", "pro", "prolite", "promax", "go"]);
+const PRO_FAMILY_PLANS = new Set(["pro", "prolite", "promax"]);
+const BUSINESS_FAMILY_PLANS = new Set([
+  "team",
+  "business",
+  "self_serve_business_prolite",
+  "self_serve_business_usage_based",
+]);
+
+/**
+ * Allows Pro-tier sub-variants (e.g. `pro` vs `prolite`/`promax`) and Business aliases to match
+ * when email and account_id already agree, while still rejecting tier upgrades like `plus` -> `pro`
+ * or `free` -> paid.
+ */
+export function codexPlansCompatible(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (PRO_FAMILY_PLANS.has(a) && PRO_FAMILY_PLANS.has(b)) return true;
+  if (BUSINESS_FAMILY_PLANS.has(a) && BUSINESS_FAMILY_PLANS.has(b)) return true;
+  return false;
+}
+
 /** Display-only metadata. The live account probe establishes identity; these claims never authorize access. */
 export function codexPaidThrough(login: string, account: CodexBillingIdentity): string | undefined {
   const stored = Option.getOrUndefined(decodeLogin(login));
@@ -47,11 +68,11 @@ export function codexPaidThrough(login: string, account: CodexBillingIdentity): 
     return undefined;
   const plan = claims["https://api.openai.com/auth"];
   if (
-    plan.chatgpt_plan_type !== account.planType ||
+    !codexPlansCompatible(plan.chatgpt_plan_type, account.planType) ||
     (stored.tokens.account_id && stored.tokens.account_id !== plan.chatgpt_account_id) ||
     (account.workspaceId
       ? account.workspaceId !== plan.chatgpt_account_id
-      : !["plus", "pro", "prolite", "promax", "go"].includes(account.planType))
+      : !PERSONAL_PAID_PLANS.has(account.planType))
   )
     return undefined;
   const until = plan.chatgpt_subscription_active_until;

@@ -61,7 +61,11 @@ describe("UsageLimitsPooled ChatGPT usage card", () => {
       .element(screen.getByText("ChatGPT Work on Desk, ChatGPT Personal on Desk"))
       .toBeVisible();
     await expect
-      .element(screen.getByText("View usage in ChatGPT with your connected account."))
+      .element(
+        screen.getByText(
+          "T3 Code cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex CLI subscription login to see limits here.",
+        ),
+      )
       .toBeVisible();
   });
 });
@@ -164,5 +168,65 @@ describe("Usage subscription billing dates", () => {
     await expect.element(date).toHaveValue("2026-11-17");
     await date.fill("");
     await expect.element(date).toHaveValue("");
+  });
+
+  it("keeps detected paidThrough after a later probe omits it and allows recording even without account identity", async () => {
+    const withPaidThrough = {
+      ...managedChatGpt("pro_seat", "Pro Seat"),
+      auth: {
+        status: "authenticated" as const,
+        type: "chatgpt",
+        email: "pro@example.org",
+        paidThrough: "2026-12-28T00:00:00Z",
+      },
+    };
+    const withoutPaidThrough = {
+      ...withPaidThrough,
+      auth: {
+        status: "authenticated" as const,
+        type: "chatgpt",
+        email: "pro@example.org",
+      },
+    };
+    const noIdentityClaude = {
+      ...managedChatGpt("claude_no_id", "Claude Seat"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      auth: {
+        status: "authenticated" as const,
+        type: "max20",
+        label: "Claude Max Subscription",
+      },
+      usageLimits: { checkedAt, windows: [] },
+    };
+    const view = (providers: ServerProvider[]) => (
+      <UsageLimitsPooled
+        now={Date.parse(checkedAt)}
+        presentations={
+          new Map([
+            [
+              EnvironmentId.make("desk"),
+              { entry: { target: { label: "Desk" } }, serverConfig: { providers } },
+            ],
+          ])
+        }
+      />
+    );
+    await using screen = await render(view([withPaidThrough, noIdentityClaude]));
+    await expect
+      .element(screen.getByLabelText("Billing date for Claude Seat"))
+      .toBeVisible();
+    await screen.getByLabelText("Billing date for Claude Seat").fill("2027-01-15");
+    await expect
+      .element(screen.getByLabelText("Billing date for Claude Seat"))
+      .toHaveValue("2027-01-15");
+
+    // Once detected, paidThrough persists in ClientSettings even if a later probe returns undefined.
+    await expect.element(screen.getByText(/Last reported paid through/)).toBeVisible();
+    await screen.rerender(view([withoutPaidThrough, noIdentityClaude]));
+    await expect.element(screen.getByText(/Last reported paid through/)).toBeVisible();
+    expect(document.querySelectorAll("time[datetime='2026-12-28T00:00:00Z']")).toHaveLength(1);
+    await expect
+      .element(screen.getByLabelText("Billing date for Claude Seat"))
+      .toHaveValue("2027-01-15");
   });
 });

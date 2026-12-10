@@ -22,6 +22,14 @@ describe("Codex subscription period", () => {
   it("preserves the reported end instant even when it has passed", () => {
     expect(codexPaidThrough(fixture(until), account)).toBe("2025-04-02T20:56:31.000Z");
   });
+  it("accepts Pro family plan variants (pro/prolite/promax) when email and account_id match", () => {
+    expect(
+      codexPaidThrough(fixture(until, "prolite"), { ...account, planType: "pro" }),
+    ).toBe("2025-04-02T20:56:31.000Z");
+    expect(
+      codexPaidThrough(fixture(until, "pro"), { ...account, planType: "prolite" }),
+    ).toBe("2025-04-02T20:56:31.000Z");
+  });
   it("omits other workspaces, users, stale tiers and ambiguous business identities", () => {
     for (const other of [
       { ...account, workspaceId: "work" },

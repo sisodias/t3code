@@ -57,7 +57,7 @@ import {
   type CodexRateLimitSnapshot,
   type CodexResetCreditsSummary,
 } from "./codexUsageLimits.ts";
-import { readCodexPaidThrough } from "./codexPaidThrough.ts";
+import { codexPlansCompatible, readCodexPaidThrough } from "./codexPaidThrough.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import packageJson from "../../package.json" with { type: "json" };
 const isCodexAppServerSpawnError = Schema.is(CodexErrors.CodexAppServerSpawnError);
@@ -818,6 +818,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
 
   const account = accountResponse.account;
   const environment = yield* codexProcessEnvironment(input);
+  const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const configuredHome = path.resolve(
     input.cwd,
@@ -825,16 +826,21 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
       (yield* HostProcess.Environment).CODEX_HOME ||
       path.join(yield* HostProcess.HomeDirectory, ".codex"),
   );
+  const canonicalHome = (target: string) =>
+    fs.realPath(target).pipe(Effect.orElseSucceed(() => path.resolve(target)));
+  const [resolvedInitHome, resolvedConfiguredHome] = initialize.codexHome
+    ? yield* Effect.all([canonicalHome(initialize.codexHome), canonicalHome(configuredHome)])
+    : [undefined, configuredHome];
   const livePlan =
     rateLimits && "snapshot" in rateLimits ? rateLimits.snapshot.planType : undefined;
   const paidThrough =
     nativeUsage &&
     account?.type === "chatgpt" &&
     account.email &&
-    (!livePlan || livePlan === "unknown" || livePlan === account.planType) &&
-    initialize.codexHome === configuredHome
+    (!livePlan || livePlan === "unknown" || codexPlansCompatible(livePlan, account.planType)) &&
+    resolvedInitHome === resolvedConfiguredHome
       ? yield* withCodexDiscoveryDeadline(
-          readCodexPaidThrough(configuredHome, {
+          readCodexPaidThrough(resolvedConfiguredHome, {
             email: account.email,
             planType: account.planType,
             workspaceId:

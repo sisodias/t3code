@@ -81,6 +81,13 @@ import {
   McpServers,
 } from "./agentTools.ts";
 
+export const SubscriptionBillingDateEntry = Schema.Struct({
+  recordedDate: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))),
+  paidThrough: Schema.optionalKey(Schema.String),
+  updatedAt: Schema.optionalKey(Schema.String),
+});
+export type SubscriptionBillingDateEntry = typeof SubscriptionBillingDateEntry.Type;
+
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -589,6 +596,10 @@ export const ClientSettingsSchema = Schema.Struct({
   // so new sections appear and unknown ids survive a downgrade. Empty means the default order.
   threadDetailsOrder: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  // Persistent subscription billing dates and last-detected paid-through timestamps keyed by account.
+  subscriptionBillingDates: Schema.Record(Schema.String, SubscriptionBillingDateEntry).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
   ),
   // Sidebar thread row item ids per line ("top", "title", "bottom", "hidden"). Ids missing from
   // every line use the client's default line, so new items appear and unknown ids survive a downgrade.
@@ -2514,6 +2525,9 @@ export const ClientSettingsPatch = Schema.Struct({
   threadDetailsUsageEnabled: Schema.optionalKey(Schema.Boolean),
   threadDetailsItems: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
   threadDetailsOrder: Schema.optionalKey(Schema.Array(Schema.String)),
+  subscriptionBillingDates: Schema.optionalKey(
+    Schema.Record(Schema.String, SubscriptionBillingDateEntry),
+  ),
   sidebarRowLayout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
