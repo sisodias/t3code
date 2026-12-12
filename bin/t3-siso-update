@@ -37,8 +37,10 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent.parent
@@ -303,6 +305,66 @@ def merge_build(nightly, nightly_commit, kept, log):
     return out("rev-parse", "HEAD")
 
 
+MOBILE_CSS = "apps/mobile/generated-uniwind-themes.css"
+THEME_RENDERER = "apps/mobile/scripts/generate-uniwind-themes.mts"
+
+
+def tracked_changes():
+    return git("status", "--porcelain=v1", "-z", "--untracked-files=no").stdout
+
+
+def restore_generated_theme(commit, pnpm, log):
+    """Only after a clean start. The committed generator must reproduce the sole change byte for byte."""
+    css = LANE / MOBILE_CSS
+
+    def only_css():
+        return (tracked_changes() == f" M {MOBILE_CSS}\0" and out("rev-parse", "HEAD") == commit
+                and css.resolve() == LANE.resolve() / MOBILE_CSS
+                and stat.S_ISREG(css.lstat().st_mode) and css.lstat().st_nlink == 1
+                and not git("diff", "--summary", "--", MOBILE_CSS).stdout)
+
+    if not only_css() or git("ls-files", "--error-unmatch", "--", THEME_RENDERER, check=False).returncode:
+        return
+    # Import the pure renderer, never invoke the generator's write mode. A missing export, dependency,
+    # timeout or unrelated stdout leaves the file alone. A generated-file header alone proves nothing.
+    rendered = subprocess.run(
+        [*pnpm, "exec", "node", "--input-type=module", "--eval",
+         f"import {{renderUniwindThemesCSS}} from './{THEME_RENDERER}';"
+         "process.stdout.write(renderUniwindThemesCSS())"],
+        cwd=LANE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+    if (rendered.returncode or not rendered.stdout or not only_css()
+            or css.read_bytes() != rendered.stdout):
+        log("build", "left mobile CSS untouched because the renderer could not verify it")
+        return
+    # Claim by rename and verify again. checkout-index without -f refuses to overwrite a concurrent edit.
+    # Keep the original inode in the updater's state for recovery, even if it changes during the swap.
+    saved = Path(tempfile.mkdtemp(prefix="mobile-theme-", dir=STATE)) / css.name
+    css.rename(saved)
+    try:
+        if (not stat.S_ISREG(saved.lstat().st_mode) or saved.read_bytes() != rendered.stdout
+                or out("rev-parse", "HEAD") != commit or git("diff", "--cached", "--quiet", check=False).returncode):
+            return
+        git("checkout-index", "--", MOBILE_CSS)
+        log("build", f"verified generated mobile CSS, kept a copy at {saved}")
+    finally:
+        if not os.path.lexists(css):
+            os.link(saved, css, follow_symlinks=False)
+            saved.unlink()  # roll back the move without leaving another link to an editor's file
+
+
+def checked_build(version, commit, kept, log, pnpm):
+    if tracked_changes():
+        raise Stop("setup_failed", "tracked changes appeared before the build checks. Inspect the build lane.")
+    try:
+        run_checks(kept, log, pnpm)
+        return build_appimage(version, commit, kept, log, pnpm)
+    finally:
+        try:
+            restore_generated_theme(commit, pnpm, log)
+        except (OSError, subprocess.SubprocessError, Stop) as exc:
+            log("build", f"could not verify generated CSS ({type(exc).__name__}). Inspect the build lane.")
+
+
 def run_checks(kept, log, pnpm):
     ok, _ = sh(log, "install", [*pnpm, "install", "--frozen-lockfile", "--prefer-offline"], LANE, 1800)
     if not ok:
@@ -474,8 +536,9 @@ def cmd_run(args):
     try:
         if not LANE.is_dir():
             raise Stop("setup_failed", f"the build lane {LANE} is missing; see README.md")
-        if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
-            raise Stop("setup_failed", f"the build lane {LANE} has uncommitted changes; it belongs to this command")
+        # rebase_patch and merge_build abort their own conflicts. Never abort an editor's operation on exit.
+        if tracked_changes():
+            raise Stop("setup_failed", f"the build lane {LANE} has uncommitted changes. Inspect them before retrying.")
         # Upstream's AppImage build also packages a .deb with electron-builder's bundled fpm, whose
         # Ruby links libcrypt.so.1. Arch ships that only in libxcrypt-compat. Say so before the long work.
         if "libcrypt.so.1 " not in subprocess.run(["ldconfig", "-p"], capture_output=True, text=True).stdout:
@@ -510,8 +573,7 @@ def cmd_run(args):
             log("build", f"already built and tested: {image} (sha256 {digest[:12]})")
         else:
             pnpm = toolchain()
-            run_checks(kept, log, pnpm)
-            image, digest = build_appimage(version, build_commit, kept, log, pnpm)
+            image, digest = checked_build(version, build_commit, kept, log, pnpm)
         result.update(appimage=str(image), sha256=digest)
         if args.no_push:
             log("push", "skipped (--no-push)")
@@ -559,9 +621,6 @@ def cmd_run(args):
         save_state(state)
         with open(STATE / "history.log", "a") as history:
             history.write(f"{result['finished']} {result.get('nightly', '?')} {result.get('outcome', '?')} {log.path.name}\n")
-        if LANE.is_dir():
-            git("rebase", "--abort", check=False)
-            git("merge", "--abort", check=False)
 
 
 AUTO_COOLDOWN_S = 24 * 3600   # at most one automatic build a day

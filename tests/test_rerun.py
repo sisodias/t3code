@@ -105,6 +105,117 @@ class Arm(unittest.TestCase):
         self.assertNotIn(switcher.ALREADY_ARMED, said)
 
 
+class GeneratedTheme(unittest.TestCase):
+    """Real Git index and filesystem. Fake the install, renderer and AppImage only."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.state = root / "state"
+        self.state.mkdir()
+        self.lane = root / "lane"
+        self.lane.mkdir()
+        self.patch = mock.patch.multiple(update, STATE=self.state, LANE=self.lane)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        update.git("init", "-q")
+        self.css = self.lane / update.MOBILE_CSS
+        self.css.parent.mkdir(parents=True)
+        self.css.write_bytes(b"tracked\n")
+        self.other = self.lane / "other"
+        self.other.write_bytes(b"untouched")
+        renderer = self.lane / update.THEME_RENDERER
+        renderer.parent.mkdir()
+        renderer.write_text("export const renderUniwindThemesCSS = () => 'generated\\n';\n")
+        update.git("add", "--", update.MOBILE_CSS, update.THEME_RENDERER, "other")
+        update.git("commit", "-qm", "fixture")
+        self.commit = update.out("rev-parse", "HEAD")
+        fake = root / "pnpm.py"
+        fake.write_text("import sys\nassert 'renderUniwindThemesCSS' in sys.argv[-1]\nprint('generated')\n")
+        self.pnpm = [sys.executable, str(fake)]
+
+    def build(self, generate):
+        with mock.patch.object(update, "run_checks", side_effect=lambda *_: generate()), \
+                mock.patch.object(update, "build_appimage", return_value=("image", "digest")):
+            return update.checked_build("version", self.commit, [], lambda *a: None, self.pnpm)
+
+    def test_only_new_exact_output_restored_with_a_recovery_copy(self):
+        self.assertEqual(self.build(lambda: self.css.write_bytes(b"generated\n")), ("image", "digest"))
+        self.assertEqual(self.css.read_bytes(), b"tracked\n")
+        self.assertEqual(update.tracked_changes(), "")
+        self.assertEqual([f.read_bytes() for f in self.state.rglob(self.css.name)], [b"generated\n"])
+
+    def test_failed_checks_do_not_poison_the_next_build_or_hide_the_failure(self):
+        def fail():
+            self.css.write_bytes(b"generated\n")
+            raise update.Stop("test_failed", "original failure")
+        with self.assertRaisesRegex(update.Stop, "original failure"):
+            self.build(fail)
+        self.assertEqual(update.tracked_changes(), "")
+
+    def test_preexisting_generated_content_never_touched(self):
+        self.css.write_bytes(b"generated\n")
+        with self.assertRaises(update.Stop):
+            self.build(lambda: self.fail("must not start"))
+        self.assertEqual(self.css.read_bytes(), b"generated\n")
+        self.assertFalse(list(self.state.iterdir()))
+
+    def test_manual_change_mixed_change_and_staging_preserved(self):
+        self.build(lambda: self.css.write_bytes(b"generated\n/* edit */\n"))
+        self.assertEqual(self.css.read_bytes(), b"generated\n/* edit */\n")
+        self.css.write_bytes(b"tracked\n")
+        def mixed():
+            self.css.write_bytes(b"generated\n")
+            self.other.write_bytes(b"edit")
+        self.build(mixed)
+        self.assertEqual(self.css.read_bytes(), b"generated\n")
+        self.assertEqual(self.other.read_bytes(), b"edit")
+        self.css.write_bytes(b"tracked\n")
+        self.other.write_bytes(b"untouched")
+        def stage():
+            self.css.write_bytes(b"generated\n")
+            update.git("add", "--", update.MOBILE_CSS)
+        self.build(stage)
+        self.assertEqual(update.out("show", ":" + update.MOBILE_CSS), "generated")
+        self.assertFalse(list(self.state.iterdir()))
+
+    def test_new_symlink_cannot_turn_editor_file_into_output(self):
+        outside = self.state / "outside"
+        outside.write_bytes(b"generated\n")
+        def replace():
+            self.css.unlink()
+            self.css.symlink_to(outside)
+        self.build(replace)
+        self.assertTrue(self.css.is_symlink())
+        self.assertEqual(outside.read_bytes(), b"generated\n")
+
+    def test_concurrent_edit_wins_over_checkout(self):
+        git = update.git
+        def edit(*args, **kwargs):
+            if args[0] == "checkout-index":
+                self.css.write_bytes(b"concurrent edit")
+            return git(*args, **kwargs)
+        with mock.patch.object(update, "git", side_effect=edit):
+            self.build(lambda: self.css.write_bytes(b"generated\n"))
+        self.assertEqual(self.css.read_bytes(), b"concurrent edit")
+
+    def test_missing_renderer_never_authorizes_cleanup(self):
+        self.pnpm = [str(self.state / "missing")]
+        self.build(lambda: self.css.write_bytes(b"generated\n"))
+        self.assertEqual(self.css.read_bytes(), b"generated\n")
+
+    def test_dirty_preflight_does_not_abort_someone_elses_merge(self):
+        self.css.write_bytes(b"edit")
+        marker = self.lane / ".git/MERGE_HEAD"
+        marker.write_text(self.commit + "\n")
+        args = SimpleNamespace(offered=None, no_push=True, no_switch=True, wake=None)
+        with mock.patch.object(update, "notify"), redirect_stdout(io.StringIO()):
+            self.assertEqual(update.cmd_run(args), update.EXIT["setup_failed"])
+        self.assertEqual(self.css.read_bytes(), b"edit")
+        self.assertTrue(marker.exists())
+
+
 class Run(unittest.TestCase):
     def run_once(self, arm_result, push_failures=()):
         tmp = Path(tempfile.mkdtemp())

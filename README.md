@@ -53,6 +53,11 @@ Dropped patches. Their branches stay on the fork for reference:
 
 Logs, `state.json` and `history.log` are in `~/.local/state/t3-siso-update/`. Results and failures go to `notify_thread` in `stack.json`; a run's `--wake THREAD` overrides it.
 
+The updater refuses existing tracked changes, including generated CSS. After a clean build starts,
+it restores the tracked mobile theme only if the sole change is unstaged CSS that the same commit's
+renderer reproduces byte for byte. This also runs after failed checks. The updater keeps the generated
+copy under its state directory. If verification fails, inspect the change in the build lane.
+
 Measured files, such as `agentContextBudget.json`, merge with `bin/siso-sum-json`: upstream's new value plus each patch's own growth. The build's budget test then checks the sum.
 
 ## What starts it: T3 offering an update
