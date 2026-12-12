@@ -30,13 +30,13 @@ class Grouping(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.db.execute(f"""CREATE TABLE {TABLE}
         (thread_id TEXT UNIQUE,project_id TEXT,title TEXT,created_at TEXT,
-        archived_at TEXT,deleted_at TEXT,payload_json TEXT)""")
+        archived_at TEXT,deleted_at TEXT,payload_json TEXT,updated_at TEXT)""")
         self.writes = []
 
     def add(self, id, project="s", title="Topic", created=START, archived=None, deleted=None, **metadata):
         data = {"createdBy": "user", "creationSource": "web", **metadata}
-        self.db.execute(f"INSERT INTO {TABLE} VALUES (?,?,?,?,?,?,?)",
-                        (id, project, title, created, archived, deleted, json.dumps(data)))
+        self.db.execute(f"INSERT INTO {TABLE} VALUES (?,?,?,?,?,?,?,?)",
+                        (id, project, title, created, archived, deleted, json.dumps(data), created))
         self.db.commit()
 
     def change(self, id, key, value):
@@ -48,6 +48,79 @@ class Grouping(unittest.TestCase):
             self.writes.extend((j["threadId"], j["group"]["id"]) for j in jobs)
             return [j["threadId"] for j in jobs]
         return step(self.cfg, self.path, NOW + seconds, write)
+
+    def use_flat_history(self):
+        self.cfg["sidebarOrder"] = ["general", "bedrock", "kit", "halo"]
+
+    def sidebar(self, **state):
+        return tool["sidebar_jobs"](self.db, self.cfg, state)
+
+    def test_settle_is_flat_and_reopen_restores_exact_group_after_restart(self):
+        self.use_flat_history()
+        self.add("old", "s", title="Ambiguous", created="2026-01-01T00:00:00Z",
+                 group={"id": "bedrock"}, settledOverride="settled")
+        submit = Mock(return_value=["old"])
+        step(self.cfg, self.path, NOW, submit)
+        self.assertEqual(submit.call_args.args[1][0]["action"], "flatten")
+        self.change("old", "payload_json", '{"settledOverride":"settled"}')
+        self.assertEqual(self.scan(), 0)
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "bedrock"})
+        self.change("old", "payload_json", '{"settledOverride":"active"}')
+        self.scan()
+        self.assertEqual(self.writes, [("old", "bedrock")])
+        self.assertEqual(self.scan(40), 0)
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {})
+
+    def test_ungroup_retry_and_manual_move_are_safe(self):
+        self.use_flat_history()
+        self.add("old", group={"id": "kit"}, settledOverride="settled")
+        with self.assertRaises(OSError):
+            step(self.cfg, self.path, NOW, Mock(side_effect=OSError))
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "kit"})
+        self.change("old", "payload_json", '{"group":{"id":"private"}}')
+        self.assertEqual(self.scan(), 0)
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {})
+
+    def test_keep_unmanaged_and_nested_threads_untouched(self):
+        self.use_flat_history()
+        saved = dict(group={"id": "halo"}, settledOverride="settled")
+        self.add("child", lineage={"relationshipToParent": "subagent"}, **saved)
+        self.add("side", lineage={"sideChat": True}, **saved)
+        self.add("workflow", lineage={"workflowStep": True}, **saved)
+        self.add("remote", delegatedFrom={"environmentId": "elsewhere"}, **saved)
+        self.add("other", "outside", **saved)
+        self.add("manual", group={"id": "elsewhere"}, settledOverride="settled")
+        self.add("snooze", group={"id": "halo"}, snoozedUntil="2035-01-01")
+        self.assertEqual(self.sidebar(), ({}, []))
+
+    def test_repair_only_missing_pin_and_preceding_groups(self):
+        self.use_flat_history()
+        self.add("general", group={"id": "general"}, pinnedAt=START, pinOrderKey="a")
+        self.add("lost", group={"id": "bedrock"}, settledOverride="settled")
+        self.add("remaining", group={"id": "bedrock"})
+        self.add("kit", group={"id": "kit"}, pinnedAt=START, pinOrderKey="c")
+        self.add("halo", group={"id": "halo"}, pinnedAt=START, pinOrderKey="d")
+        parked, jobs = self.sidebar()
+        self.assertEqual(parked, {"lost": "bedrock"})
+        self.assertEqual([(j["action"], j["threadId"]) for j in jobs],
+                         [("flatten", "lost"), ("pin", "remaining"), ("raise", "general")])
+        self.change("remaining", "payload_json", '{"group":{"id":"bedrock"},"pinnedAt":"now"}')
+        self.change("lost", "payload_json", '{"settledOverride":"settled"}')
+        self.assertEqual(self.sidebar(settledGroups=parked), (parked, []))
+
+    def test_last_member_settles_without_resurrecting_empty_heading(self):
+        self.use_flat_history()
+        self.add("last", group={"id": "general"}, settledOverride="settled")
+        self.add("kit", group={"id": "kit"}, pinnedAt=START)
+        parked, jobs = self.sidebar()
+        self.assertEqual(parked, {"last": "general"})
+        self.assertEqual([j["action"] for j in jobs], ["flatten"])
+
+    def test_user_drag_is_respected_when_all_have_pins(self):
+        self.use_flat_history()
+        self.add("general", group={"id": "general"}, pinnedAt=START, pinOrderKey="b")
+        self.add("kit", group={"id": "kit"}, pinnedAt=START, pinOrderKey="a")
+        self.assertEqual(self.sidebar(), ({}, []))
 
     def test_project_and_topic_rules(self):
         for title in ["HALO Agency", "halo platform", "HALO Streaming", "HALO", "Halo v3"]:
