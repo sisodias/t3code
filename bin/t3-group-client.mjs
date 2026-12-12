@@ -1,9 +1,42 @@
 // Use the same client and short-lived authorization as "t3 thread list".
-// This program accepts only group assignments, never arbitrary MCP commands.
+// Only group membership and pins are writable through this client.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+// Read the current shelf before writing. Pinning a settled or snoozed thread
+// promotes it into the inbox, so never infer its state from the previous scan.
+export function* applyJobs(jobs, lookup, change) {
+  const done = [];
+  for (const job of jobs) {
+    const { threadId, projectId, group, action = "group" } = job;
+    const read = function* () {
+      const row = yield* lookup(job);
+      if (!row || row.projectId !== projectId || row.snoozed ||
+          row.settled !== (action === "flatten")) return null;
+      return row;
+    };
+    const row = yield* read();
+    if (!row) continue;
+    const same = row.group?.id === group.id;
+    if (action === "flatten") {
+      if (same && !(yield* change("t3_thread_group", { threadId, action: "ungroup" }))) continue;
+    } else if (action === "pin" || action === "raise") {
+      if (!same || row.pinned !== (action === "raise")) continue;
+      if (row.pinned) {
+        if (!(yield* change("t3_thread_organize", { threadId, action: "unpin" }))) continue;
+        const current = yield* read();
+        if (current?.group?.id !== group.id || current.pinned) continue;
+      }
+      if (!(yield* change("t3_thread_organize", { threadId, action: "pin" }))) continue;
+    } else if (!row.group && (action === "group" || action === "restore")) {
+      if (!(yield* change("t3_thread_group", { threadId, action: "group", group }))) continue;
+    }
+    done.push(threadId);
+  }
+  return done;
+}
 
 async function run() {
   const jobs = JSON.parse(readFileSync(0, "utf8"));
@@ -24,6 +57,9 @@ async function run() {
     threads: Schema.Array(Schema.Struct({
       threadId: Schema.String,
       projectId: Schema.String,
+      settled: Schema.Boolean,
+      pinned: Schema.Boolean,
+      snoozed: Schema.Boolean,
       group: Schema.optional(Schema.NullOr(group)),
     })),
   });
@@ -33,31 +69,30 @@ async function run() {
     withThreadTools(
       { baseDir: Option.some(process.argv[3]), json: true, clientLabel: "SISO thread groups" },
       (tools) => Effect.gen(function* () {
-        const live = new Map();
         const names = new Map();
-        let cursor = 0;
-        do {
-          const data = yield* tools.call("t3_thread_list",
-            { allProjects: true, includeSubagents: false, settled: false, cursor, limit: 100 }, page);
-          for (const thread of data.threads) {
-            live.set(thread.threadId, thread);
-            if (thread.group) names.set(thread.group.id, thread.group.name);
-          }
-          cursor = data.nextCursor;
-        } while (cursor !== null && jobs.some((job) => !live.has(job.threadId)));
+        const lookup = function* (job) {
+          const settled = job.action === "flatten";
+          const scope = settled ? { projectId: job.projectId } : { allProjects: true };
+          let cursor = 0;
+          do {
+            const data = yield* tools.call("t3_thread_list",
+              { ...scope, includeSubagents: false, settled, cursor, limit: 100 }, page);
+            for (const thread of data.threads) {
+              if (thread.group) names.set(thread.group.id, thread.group.name);
+            }
+            const match = data.threads.find((t) => t.threadId === job.threadId);
+            if (match) return match;
+            cursor = data.nextCursor;
+          } while (cursor !== null);
+        };
 
-        for (const job of jobs) {
-          const thread = live.get(job.threadId);
-          if (!thread || thread.group || thread.projectId !== job.projectId) {
-            done.push(job.threadId);
-            continue;
+        const change = function* (tool, args) {
+          if (args.group && names.has(args.group.id)) {
+            args.group = { ...args.group, name: names.get(args.group.id) };
           }
-          const { id, name } = job.group;
-          const write = yield* tools.call("t3_thread_group", {
-            threadId: job.threadId, action: "group", group: { id, name: names.get(id) ?? name },
-          }, result).pipe(Effect.option);
-          if (Option.isSome(write)) done.push(job.threadId);
-        }
+          return Option.isSome(yield* tools.call(tool, args, result).pipe(Effect.option));
+        };
+        done.push(...(yield* applyJobs(jobs, lookup, change)));
       }),
     ),
   );
@@ -67,7 +102,7 @@ async function run() {
   process.stdout.write(JSON.stringify(done));
 }
 
-run().catch(() => {
+if (import.meta.main) run().catch(() => {
   // No raw RPC failures or session data in the journal.
   process.exitCode = 1;
 });

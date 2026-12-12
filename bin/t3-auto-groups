@@ -85,6 +85,64 @@ def inspect_threads(db, config, state, now):
     return {"cursor": high, "pending": pending}, ready
 
 
+def sidebar_jobs(db, config, state):
+    """Keep the four managed families on one shelf. Never settle or wake a thread."""
+    groups = config["groups"]
+    by_id = {v["id"]: key for key, v in groups.items()}
+    order = config["sidebarOrder"]
+    previous = state.get("settledGroups", {})
+    parked, jobs = {}, []
+    active = {key: [] for key in order}
+    # This predicate and ordering match T3's active-shell index. Exclude children
+    # before looking up individual payloads, including remote and workflow children.
+    rows = db.execute(f"""
+        SELECT thread_id, project_id,
+               json_extract(payload_json, '$.group.id'),
+               json_extract(payload_json, '$.settledOverride'),
+               json_extract(payload_json, '$.snoozedUntil'),
+               json_extract(payload_json, '$.pinnedAt'),
+               json_extract(payload_json, '$.pinOrderKey')
+        FROM {TABLE} WHERE deleted_at IS NULL AND archived_at IS NULL
+          AND CASE WHEN json_valid(payload_json)
+              THEN json_extract(payload_json, '$.lineage.relationshipToParent') END IS NULL
+          AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1
+          AND json_extract(payload_json, '$.lineage.workflowStep') IS NOT 1
+          AND json_extract(payload_json, '$.delegatedFrom') IS NULL
+          AND json_extract(payload_json, '$.workflowRun') IS NULL
+        ORDER BY updated_at
+    """)
+    for tid, project, group_id, status, snoozed, pin, sort_key in rows:
+        if project not in config["projects"]:
+            continue
+        key = by_id.get(group_id)
+        if group_id is not None and key is None:
+            continue  # A move into an unrelated group wins, even while parked.
+        job = {"threadId": tid, "projectId": project}
+        if status == "settled":
+            if key:
+                parked[tid] = key
+                jobs.append({**job, "action": "flatten", "group": groups[key]})
+            elif tid in previous:
+                parked[tid] = previous[tid]
+        elif key is None and tid in previous:
+            parked[tid] = previous[tid]
+            if not snoozed:
+                jobs.append({**job, "action": "restore", "group": groups[previous[tid]]})
+        elif key and not snoozed:
+            active[key].append((pin is not None, sort_key, {**job, "group": groups[key]}))
+
+    # A group stays pinned while at least one visible member carries its pin.
+    # T3 pins at the top. Repair only the missing header and the ones above it,
+    # in reverse order. A user drag that keeps all headers pinned is left alone.
+    visible = [k for k in order if active[k]]
+    missing = [i for i, k in enumerate(visible) if not any(p for p, _, _ in active[k])]
+    if missing:
+        for key in reversed(visible[:max(missing) + 1]):
+            pinned, _, job = min(active[key], key=lambda row: (not row[0], row[1] or ""))
+            jobs.append({**job, "action": "raise" if pinned else "pin"})
+    return parked, jobs
+
+
 def apply(config, items):
     # Load T3's native CLI only on demand. It owns authorization and closes its session.
     result = subprocess.run(
@@ -108,7 +166,12 @@ def step(config, path, now, submit=apply):
     db = sqlite3.connect(location, uri=True, timeout=2)
     try:
         db.execute("PRAGMA query_only = ON")
+        db.execute("BEGIN")
         updated, ready = inspect_threads(db, config, state, now)
+        if config.get("sidebarOrder"):
+            parked, operations = sidebar_jobs(db, config, state)
+            updated["settledGroups"] = parked
+            ready = [item for item in ready if item["threadId"] not in parked] + operations
     finally:
         db.close()
     if updated != state:
@@ -119,6 +182,8 @@ def step(config, path, now, submit=apply):
     for item in ready:
         if item["threadId"] in done:
             updated["pending"].pop(item["threadId"], None)
+            if item.get("action") == "restore":
+                updated["settledGroups"].pop(item["threadId"], None)
     save_state(path, updated)
     if len(done) < len(ready):
         raise RuntimeError("T3 declined one or more assignments")
@@ -135,12 +200,15 @@ def main():
     config = json.loads(args.config.read_text())
     if set(config["groups"]) != GROUP_KEYS or not set(config["projects"].values()) <= GROUP_KEYS:
         parser.error("invalid group mapping")
+    order = config.get("sidebarOrder")
+    if order is not None and (len(order) != len(GROUP_KEYS) or set(order) != GROUP_KEYS):
+        parser.error("sidebarOrder must contain every group exactly once")
     delay = POLL_SECONDS
     while True:
         try:
             count = step(config, args.state, datetime.now(timezone.utc).timestamp())
             if count or args.once:
-                print(f"Processed {count} new threads", flush=True)
+                print(f"Processed {count} thread changes", flush=True)
             delay = POLL_SECONDS
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
             # E.g. a server restart between list and group. Never log user text or raw tool output.

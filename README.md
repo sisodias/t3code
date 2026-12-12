@@ -42,7 +42,7 @@ Dropped patches. Their branches stay on the fork for reference:
 
 The optional Linux user service files new, ungrouped threads in selected projects. HALO projects share one group. Within the selected SISO projects, a title mentioning HALO, Agent Kit, SISO Agency or Bedrock can refine the project default. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
 
-The service reads new rows from the local T3 projection every five seconds. It waits eight seconds for a title, or up to 75 seconds for a placeholder. Only the T3 CLI client writes group membership. The checkpoint stores a row number and pending IDs. No model calls or T3 restart are needed.
+The service reads new rows from the local T3 projection every five seconds. It waits eight seconds for a title, or up to 75 seconds for a placeholder. Only the T3 CLI client writes group membership. The checkpoint stores a row number and pending IDs, plus the group keys for settled threads when flat history is enabled. No model calls or T3 restart are needed.
 
 Install the two scripts from `bin/t3-auto-groups` and `bin/t3-group-client.mjs` together in `~/.local/lib/siso-t3-auto-groups/`. Install the service from `systemd/` in `~/.config/systemd/user/`. Use a private `~/.config/siso/t3-auto-groups.json` with these fields.
 
@@ -54,6 +54,11 @@ Install the two scripts from `bin/t3-auto-groups` and `bin/t3-group-client.mjs` 
 | `start` | Earliest eligible creation time in UTC ISO format with milliseconds and a trailing Z |
 | `projects` | Object mapping each allowed T3 project ID to its default group key |
 | `groups` | Map each of `general`, `bedrock`, `kit` and `halo` to the existing T3 group’s `id` and `name` |
+| `sidebarOrder` | Optional list of all four group keys in pin order, such as `["general", "bedrock", "kit", "halo"]` |
+
+With `sidebarOrder`, the service keeps one flat Settled list for those groups. It records each thread’s group before removing the membership, leaving the settlement time unchanged. A reopened thread returns to its previous group unless it already has a new one. Keep the local checkpoint between updates. Removing the option stops future repairs and leaves already flattened threads ungrouped.
+
+When a visible group loses its last pin, the service pins an active member and returns the preceding groups to the top in order. An empty group stays out of the sidebar. A manual reorder with all groups pinned stays in effect until the next pin repair. This option also restores a missing group pin after a manual unpin. To opt out of pin repairs and flattening, omit `sidebarOrder` and restart the user service.
 
 Enable Thread groups in T3 Labs. Run `systemctl --user daemon-reload`, then `systemctl --user enable --now siso-t3-auto-groups.service`. Use `systemctl --user disable --now siso-t3-auto-groups.service` to stop automatic filing. This leaves group memberships intact. Retain the checkpoint when updating so a manual ungroup stays in effect.
 
