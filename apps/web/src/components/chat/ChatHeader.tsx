@@ -7,6 +7,10 @@ import {
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  threadAwaitsAdoption,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
+import {
   resolveProjectDisplayTitle,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -16,7 +20,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, MonitorUpIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -28,11 +32,13 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
-import { useProjects } from "../../state/entities";
+import { useProjects, useQuietThreadShell } from "../../state/entities";
+import { canMoveThreadsAtom, openThreadHandoffDialog } from "../../state/threadHandoff";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
@@ -75,6 +81,40 @@ function resolveRenameCommit(input: {
   if (trimmed.length === 0) return { action: "reject-empty" };
   if (trimmed === input.originalTitle) return { action: "noop" };
   return { action: "commit", title: trimmed };
+}
+
+function MoveThreadButton({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
+  const allowed = useAtomValue(canMoveThreadsAtom(threadRef.environmentId));
+  const thread = useQuietThreadShell(allowed ? threadRef : null);
+  if (
+    !allowed ||
+    thread == null ||
+    thread.archivedAt != null ||
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.sideChat ||
+    thread.lineage.workflowStep ||
+    threadAwaitsAdoption(thread) ||
+    !threadCanStartHandoff(thread.handoff)
+  )
+    return null;
+  return (
+    <SharedTooltipTrigger
+      label={gt`Continue on another machine…`}
+      render={
+        <Button
+          variant="ghost-muted"
+          size="xs"
+          aria-label={gt`Move thread`}
+          aria-haspopup="dialog"
+          onClick={() => openThreadHandoffDialog(threadRef)}
+        />
+      }
+    >
+      <MonitorUpIcon aria-hidden />
+      <span className="hidden sm:inline">{gt`Move thread`}</span>
+    </SharedTooltipTrigger>
+  );
 }
 
 export const ChatHeader = memo(function ChatHeader({
@@ -164,14 +204,8 @@ export const ChatHeader = memo(function ChatHeader({
       document.fonts.removeEventListener("loadingdone", measure);
       stopObserving();
     };
-  }, [
-    // Title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures.
-    activeProjectName,
-    activeThreadTitle,
-    parentThreadLink,
-    interfaceFont,
-    isRenamingTitle,
-  ]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Title, font and rename changes resize the breadcrumb text without resizing the list.
+  }, [activeProjectName, activeThreadTitle, parentThreadLink, interfaceFont, isRenamingTitle]);
   const renameCommittedRef = useRef(false);
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
@@ -427,6 +461,9 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread && canOperateThread && !isRenamingTitle ? (
+        <MoveThreadButton threadRef={activeThreadRef} />
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

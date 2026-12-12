@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   threadAwaitsAdoption,
   threadHandoffClosesComposer,
@@ -9,7 +9,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { Navigate, useNavigate } from "@tanstack/react-router";
+import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
 import { ArrowUpRightIcon, MonitorUpIcon, TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
@@ -34,6 +34,12 @@ type HandoffShell = Pick<EnvironmentThreadShell, "environmentId" | "id" | "hando
   readonly linkOrigin?: EnvironmentThreadShell["linkOrigin"];
 };
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    readHandoffSource?: string;
+  }
+}
+
 /** Why the composer is closed while a thread moves away, or null when it is open. */
 export function threadHandoffSendBlockReason(
   shell: Pick<EnvironmentThreadShell, "handoff"> | null | undefined,
@@ -57,8 +63,11 @@ export function ThreadHandoffFollower({
   readonly shell: HandoffShell | null | undefined;
 }) {
   const connected = useConnectedEnvironmentIds();
+  const readSource = useLocation({ select: (location) => location.state.readHandoffSource });
   const handoff = shell?.handoff;
   if (shell == null || handoff?.state !== "departed") return null;
+  // The original keeps the complete timeline. Only explicit history navigation stays here.
+  if (readSource === scopedThreadKey(scopeThreadRef(shell.environmentId, shell.id))) return null;
   const there = scopeThreadRef(handoff.environmentId, handoff.threadId);
   return connected.includes(handoff.environmentId) ? (
     <Navigate to="/$environmentId/$threadId" params={buildThreadRouteParams(there)} replace />

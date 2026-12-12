@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -10,6 +11,7 @@ import { T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { useQuietThreadShell } from "~/state/entities";
 import { useEnvironmentMachines } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
 import { threadHandoffDialogThreadAtom, threadHandoffEnvironment } from "~/state/threadHandoff";
@@ -51,6 +53,10 @@ function ThreadHandoffDialog({
 }) {
   const gt = useGT();
   const machines = useEnvironmentMachines();
+  const shell = useQuietThreadShell(threadRef);
+  const busy =
+    threadRuntimeIsActive(shell?.runtime) ||
+    shell?.pendingBackgroundTasks.some((task) => task.kind === "subagent");
   const targets = useEnvironmentQuery(
     threadHandoffEnvironment.options({
       environmentId: threadRef.environmentId,
@@ -177,14 +183,21 @@ function ThreadHandoffDialog({
               else move(project.projectId);
             }}
             disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
+              busy || chosen === undefined || (needsProject && !project.projectId && !project.clone)
             }
           >
-            {project.clone
-              ? gt`Add project and move`
-              : chosen === undefined
-                ? gt`Move thread`
-                : gt`Move to ${{ machine: chosen.label }}`}
+            {busy ? (
+              <>
+                <Spinner size="sm" />
+                {gt`Working`}
+              </>
+            ) : project.clone ? (
+              gt`Add project and move`
+            ) : chosen === undefined ? (
+              gt`Move thread`
+            ) : (
+              gt`Move to ${{ machine: chosen.label }}`
+            )}
           </Button>
         </DialogFooter>
       </DialogPopup>
