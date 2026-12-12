@@ -6,13 +6,16 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
+  type ScopedThreadRef,
   isThreadMoveMessage,
   type MessageId,
   type ScheduledTaskId,
   type ServerProviderSkill,
   ThreadId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { buildThreadRouteParams } from "../../threadRoutes";
+import { linkedThreadRouteParams } from "../../linkedThreadSurface";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
@@ -293,7 +296,7 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
     />
   ) : isThreadMoveMessage(row.message) ? (
     <ThreadMovedRow
-      fromEnvironmentId={row.message.linkedSender?.environmentId ?? null}
+      source={row.message.linkedSender ?? null}
       toEnvironmentId={ctx.activeThreadEnvironmentId}
     />
   ) : resolveUserMessagePresentation(row.message).attribution === "automation" ? (
@@ -308,12 +311,13 @@ function UserMessageContent({ row }: { row: Extract<TimelineRow, { kind: "messag
  * Drawn as a context handoff is, with the two machines in place of the two models.
  */
 function ThreadMovedRow(props: {
-  readonly fromEnvironmentId: EnvironmentId | null;
+  readonly source: ScopedThreadRef | null;
   readonly toEnvironmentId: EnvironmentId;
 }) {
   const gt = useGT();
   const machines = useEnvironmentMachines();
-  const from = useEnvironment(props.fromEnvironmentId);
+  const { source } = props;
+  const from = useEnvironment(source?.environmentId ?? null);
   const to = useEnvironment(props.toEnvironmentId);
   const endpoint = (environment: NonNullable<typeof from>) => (
     <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -339,6 +343,27 @@ function ThreadMovedRow(props: {
               <ArrowRightIcon aria-hidden="true" className="size-3 shrink-0" />
               {endpoint(arrives)}
             </>
+          ) : null}
+          {source && from ? (
+            <Link
+              to="/$environmentId/$threadId"
+              params={buildThreadRouteParams(source)}
+              state={{ readHandoffSource: scopedThreadKey(source) }}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {gt`Open original`}
+            </Link>
+          ) : source && to ? (
+            <Link
+              to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
+              params={linkedThreadRouteParams({
+                viaEnvironmentId: props.toEnvironmentId,
+                ...source,
+              })}
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              {gt`Open original`}
+            </Link>
           ) : null}
         </span>
       }
