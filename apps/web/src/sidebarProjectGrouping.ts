@@ -54,6 +54,46 @@ export interface SidebarProjectSnapshot extends Project {
   archived: boolean;
 }
 
+// In the SISO sidebar a pinned Server icon opts a project into hosting its machine's
+// open threads. A multi-machine repository must never silently pick a host.
+export function machineFolderTarget(group: SidebarProjectSnapshot) {
+  if (
+    !group.pinned ||
+    group.archived ||
+    group.isScratch ||
+    group.memberProjectRefs.some((ref) => ref.environmentId !== group.environmentId)
+  ) {
+    return undefined;
+  }
+  return group.memberProjects.find(
+    (member) =>
+      member.pinnedAt != null &&
+      isPickableProjectMember(member) &&
+      member.projectIcon?.kind === "lucide" &&
+      member.projectIcon.name === "server",
+  );
+}
+
+export function sidebarFolderScope(
+  selected: readonly SidebarProjectSnapshot[],
+  groups: readonly SidebarProjectSnapshot[],
+  byProject: boolean,
+) {
+  const machines = new Set<EnvironmentId>();
+  if (byProject) {
+    for (const group of selected) {
+      const target = machineFolderTarget(group);
+      if (target) machines.add(target.environmentId);
+    }
+  }
+  if (machines.size === 0) return selected.flatMap((group) => group.memberProjectRefs);
+  return groups.flatMap((group) =>
+    selected.includes(group)
+      ? group.memberProjectRefs
+      : group.memberProjectRefs.filter((ref) => machines.has(ref.environmentId)),
+  );
+}
+
 export function projectGroupsSpanEnvironments(
   groups: ReadonlyArray<Pick<SidebarProjectSnapshot, "memberProjects">>,
 ): boolean {

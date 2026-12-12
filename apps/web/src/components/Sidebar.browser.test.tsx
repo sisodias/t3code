@@ -48,7 +48,7 @@ import {
   useQuietThreadShells,
   useServerConfigs,
 } from "../state/entities";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -593,6 +593,73 @@ describe("project folder thread groups", () => {
     const [first] = headings(root);
     return first!;
   };
+
+  it("collects the machine's threads and live children, and starts in the pinned server project", async () => {
+    const mini = EnvironmentId.make("mini");
+    const laptop = project("laptop");
+    const server = {
+      ...project("Mini"),
+      environmentId: mini,
+      pinnedAt: sentAt(0),
+      projectIcon: { kind: "lucide", name: "server", color: "sky" } as const,
+    };
+    const other = { ...project("other"), environmentId: mini };
+    const start = vi.fn().mockResolvedValue(null);
+    using mocks = new DisposableStack();
+    mocks.defer(() => vi.mocked(useConnectedEnvironmentIds).mockReset());
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([laptop.environmentId, mini]);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      routeDraftId: null,
+      routeThreadRef: null,
+      defaultProjectRef: scopeProjectRef(laptop.environmentId, laptop.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: start,
+    });
+    const parent = shell(other.id, 1, { environmentId: mini });
+    const child = shell(other.id, 2, {
+      environmentId: mini,
+      lineage: {
+        rootThreadId: parent.id,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent",
+      },
+      runtime: {
+        status: "running",
+        activeRunId: RunId.make("active"),
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "codex",
+        lastError: null,
+        updatedAt: sentAt(1),
+      },
+    });
+    await using view = await renderBoring(
+      [laptop, other, server],
+      [
+        shell(laptop.id, 0),
+        parent,
+        child,
+        shell(other.id, 3, { environmentId: mini, lineage: child.lineage }),
+      ],
+    );
+    const folder = folderRow(view.root, "Mini");
+    const parentRow = view.root.querySelector<HTMLElement>('[data-sidebar-row="mini:thread-1"]');
+    expect(parentRow?.dataset.sidebarParent).toBe(folder.dataset.sidebarRow);
+    expect(row(view.root, 0)?.dataset.sidebarParent).toBe(
+      folderRow(view.root, "laptop").dataset.sidebarRow,
+    );
+    const links = view.root.querySelectorAll<HTMLElement>('[data-sidebar-row^="agent:"]');
+    expect(links).toHaveLength(1);
+    expect(links[0]?.dataset.sidebarParent).toBe(folder.dataset.sidebarRow);
+    expect(links[0]?.textContent).toContain("Thread 2");
+    await act(() => folder.click());
+    await expect.element(view.screen.getByText("Thread 2")).not.toBeInTheDocument();
+    await act(() => folder.click());
+    await expect.element(view.screen.getByText("Thread 2")).toBeInTheDocument();
+    await userEvent.click(view.screen.getByRole("button", { name: "New thread in Mini" }));
+    expect(start).toHaveBeenCalledExactlyOnceWith(scopeProjectRef(mini, server.id));
+  });
 
   it("lists a group's members under a heading inside the project folder", async () => {
     const alpha = project("alpha");

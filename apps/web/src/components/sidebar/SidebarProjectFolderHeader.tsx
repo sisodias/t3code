@@ -1,7 +1,7 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
-import type { ContextMenuSource } from "@t3tools/contracts";
+import type { ContextMenuSource, ScopedThreadRef } from "@t3tools/contracts";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
@@ -10,7 +10,11 @@ import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
-import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import {
+  resolveSidebarFolderDot,
+  resolveThreadLastVisitedAt,
+  resolveThreadStatusPill,
+} from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -32,6 +36,40 @@ const FOLDER_DOT_LABEL = {
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
 export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
+}
+
+export function SidebarMachineAgentLink(props: {
+  thread: EnvironmentThreadShell;
+  parent: string;
+  onOpen: (ref: ScopedThreadRef) => void;
+}) {
+  const m = useMessages();
+  const { thread } = props;
+  const ref = scopeThreadRef(thread.environmentId, thread.id);
+  const status = resolveThreadStatusPill({ thread });
+  return (
+    <li className="list-none">
+      <SharedTooltipTrigger
+        label={thread.title}
+        side="right"
+        render={
+          <button
+            type="button"
+            data-sidebar-row={`agent:${scopedThreadKey(ref)}`}
+            data-sidebar-parent={props.parent}
+            onClick={() => props.onOpen(ref)}
+            className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) pr-(--sidebar-row-content-inset) pl-6 text-left text-sm outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <span className={cn("size-1.5 shrink-0 rounded-full", status?.dotClass)} />
+            <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+            {status && (
+              <span className={cn("truncate text-xs", status.colorClass)}>{m(status.label)}</span>
+            )}
+          </button>
+        }
+      />
+    </li>
+  );
 }
 
 /**

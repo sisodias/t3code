@@ -3,6 +3,8 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import {
   resolveThreadConnectionStatus,
   resolveThreadWorkingStartedAt,
+  threadRuntimeIsActive,
+  type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
@@ -1122,18 +1124,51 @@ export function groupSidebarThreadsByProject<
   groups: readonly TGroup[],
   threads: readonly TThread[],
   keepEmpty: (group: TGroup) => boolean,
-): Array<{ group: TGroup; threads: TThread[] }> {
-  const folders = groups.map((group) => ({ group, threads: [] as TThread[] }));
+  machineFor?: (group: TGroup) => EnvironmentId | undefined,
+) {
+  const claimed = new Set<EnvironmentId>();
+  const folders = groups.map((group) => {
+    const target = machineFor?.(group);
+    const machine = target && !claimed.has(target) ? target : undefined;
+    if (machine) claimed.add(machine);
+    return { group, machine, threads: [] as TThread[] };
+  });
   const folderByProject = new Map<string, (typeof folders)[number]>();
+  const folderByMachine = new Map<EnvironmentId, (typeof folders)[number]>();
   for (const folder of folders) {
+    if (folder.machine) folderByMachine.set(folder.machine, folder);
     for (const ref of folder.group.memberProjectRefs) {
       folderByProject.set(`${ref.environmentId}:${ref.projectId}`, folder);
     }
   }
   for (const thread of threads) {
-    folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
+    const folder =
+      folderByMachine.get(thread.environmentId) ??
+      folderByProject.get(`${thread.environmentId}:${thread.projectId}`);
+    folder?.threads.push(thread);
   }
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+}
+
+/** A pinned row or a child listed under its parent keeps its original controls and position. */
+export function machineAgentLinks(
+  machine: EnvironmentId,
+  threads: readonly EnvironmentThreadShell[],
+  rows: readonly EnvironmentThreadShell[],
+) {
+  const listed = new Set(rows.map((thread) => thread.id));
+  return threads.filter(
+    (thread) =>
+      thread.environmentId === machine &&
+      thread.archivedAt === null &&
+      thread.deletedAt === null &&
+      !thread.lineage.sideChat &&
+      !thread.lineage.workflowStep &&
+      !listed.has(thread.id) &&
+      (threadRuntimeIsActive(thread.runtime) ||
+        thread.hasPendingApprovals ||
+        thread.hasPendingUserInput),
+  );
 }
 
 export type SidebarV2TopStatusKind =
