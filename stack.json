@@ -358,6 +358,38 @@
           ]
         }
       ]
+    },
+    {
+      "name": "machine-folder",
+      "branch": "siso/machine-folder",
+      "base": "folder-thread-groups",
+      "why": "Group threads by machine in a pinned server folder, start threads there, move work from the thread header, and reopen the original timeline.",
+      "siso_only": true,
+      "tests": [
+        {
+          "cwd": "apps/web",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "--project",
+            "browser",
+            "src/components/Sidebar.browser.test.tsx",
+            "src/components/chat/ChatHeader.browser.test.tsx",
+            "-t",
+            "project folder thread groups|preserves a concurrent title update"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/peer/handoff/ThreadHandoff.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
