@@ -1,0 +1,14 @@
+[Unit]
+Description=File new SISO and HALO threads into T3 groups
+
+[Service]
+Type=simple
+ExecStart=%h/.local/lib/siso-t3-auto-groups/t3-auto-groups --config %h/.config/siso/t3-auto-groups.json --state %h/.local/state/siso-t3-auto-groups/cursor.json
+Restart=on-failure
+RestartSec=45
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

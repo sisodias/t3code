@@ -38,6 +38,25 @@ Dropped patches. Their branches stay on the fork for reference:
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
+### Automatic thread groups
+
+The optional Linux user service files new, ungrouped threads in selected projects. HALO projects share one group. Within the selected SISO projects, a title mentioning HALO, Agent Kit, SISO Agency or Bedrock can refine the project default. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
+
+The service reads new rows from the local T3 projection every five seconds. It waits eight seconds for a title, or up to 75 seconds for a placeholder. Only the T3 CLI client writes group membership. The checkpoint stores a row number and pending IDs. No model calls or T3 restart are needed.
+
+Install the two scripts from `bin/t3-auto-groups` and `bin/t3-group-client.mjs` together in `~/.local/lib/siso-t3-auto-groups/`. Install the service from `systemd/` in `~/.config/systemd/user/`. Use a private `~/.config/siso/t3-auto-groups.json` with these fields.
+
+| Field | Value |
+| --- | --- |
+| `node` | Absolute path to the Node version pinned by the installed T3 source |
+| `server` | Absolute path to its `apps/server` with dependencies installed |
+| `database` | Absolute path to that instance’s `userdata/statev2.sqlite` |
+| `start` | Earliest eligible creation time in UTC ISO format with milliseconds and a trailing Z |
+| `projects` | Object mapping each allowed T3 project ID to its default group key |
+| `groups` | Map each of `general`, `bedrock`, `kit` and `halo` to the existing T3 group’s `id` and `name` |
+
+Enable Thread groups in T3 Labs. Run `systemctl --user daemon-reload`, then `systemctl --user enable --now siso-t3-auto-groups.service`. Use `systemctl --user disable --now siso-t3-auto-groups.service` to stop automatic filing. This leaves group memberships intact. Retain the checkpoint when updating so a manual ungroup stays in effect.
+
 ## The update command
 
 `bin/t3-siso-update run` (installed as `~/.local/bin/t3-siso-update`):
