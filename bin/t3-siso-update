@@ -17,8 +17,10 @@ future. How can we make sure we're keeping T3's upgrades though?"
       5. push the rebased patch branches (--force-with-lease), siso/build and a tag to the fork, and
          fast-forward the fork's main to the nightly
       6. hand the AppImage to t3-switch-when-idle, which swaps T3 once it is idle and rolls back if needed
+      7. (13 Dec 2026) cross-build the same commit for the Mac mini's t3 runtime and ship it (bin/t3-siso-mini);
+         the mini installs it with upstream's `t3 update` once no turn runs there. --no-mini skips this.
   t3-siso-update trigger --offered VERSION
-      What T3 runs when it offers an update: starts `run` (build only, never a restart) as the transient
+      What T3 runs when it offers an update: starts `run --switch` (the switch waits strictly for no running turn) as the transient
       systemd user unit t3-siso-update, unless it is already running, it built one in the last 24 h, or
       memory is short; the unit is capped at 7 GB and runs at low priority. `run` skips work it has already done or that
       already failed for the same nightly and patch tips.
@@ -422,6 +424,29 @@ def push(nightly, nightly_commit, build_commit, version, kept, dropped, log):
     return tag, failures
 
 
+MINI_TOOL = TOOLS / "bin/t3-siso-mini"
+
+
+def ship_to_mini(nightly, build_commit, log):
+    """Cross-build the same build commit for the Mac mini's t3 runtime and hand it over; never fails the run."""
+    try:
+        built = subprocess.run([sys.executable, str(MINI_TOOL), "build", "--nightly", nightly, "--commit", build_commit],
+                               capture_output=True, text=True, timeout=7200)
+        log("mini", f"t3-siso-mini build -> {built.returncode}: {(built.stdout + built.stderr).strip()[-300:]}")
+        if built.returncode != 0:
+            return "The Mac mini build failed (t3-siso-mini build); the mini keeps its current T3."
+        version = f"{nightly[1:]}-siso-{build_commit[:10]}"
+        shipped = subprocess.run([sys.executable, str(MINI_TOOL), "ship", "--version", version],
+                                 capture_output=True, text=True, timeout=3600)
+        log("mini", f"t3-siso-mini ship -> {shipped.returncode}: {(shipped.stdout + shipped.stderr).strip()[-300:]}")
+        if shipped.returncode != 0:
+            return "Shipping to the Mac mini failed (t3-siso-mini ship); the mini keeps its current T3."
+        return f"The Mac mini switches to {version} once no turn runs there (t3-siso-mini status)."
+    except (OSError, subprocess.SubprocessError) as error:
+        log("mini", f"t3-siso-mini failed: {error!r}")
+        return "The Mac mini step failed; the mini keeps its current T3."
+
+
 def running_appimage(port=3773):
     """The AppImage the live T3 server runs from (its APPIMAGE), or None."""
     found = re.search(r"pid=(\d+)", subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True,
@@ -531,14 +556,20 @@ def cmd_run(args):
             summary += " T3 already runs it."
         else:
             wake = args.wake or STACK.get("notify_thread")
+            # --strict: wait for no running turn at all, never "the quietest moment" (Shaan, 13 Dec 2026: auto
+            # update "without breaking any of the agents running").
             done = subprocess.run([sys.executable, str(SWITCH_TOOL), "arm", "--to", str(image), "--sha256", digest,
-                                   *(["--wake", wake] if wake else [])],
+                                   "--strict", *(["--wake", wake] if wake else [])],
                                   capture_output=True, text=True)
             log("switch", f"t3-switch-when-idle arm -> {done.returncode}: {(done.stdout + done.stderr).strip()[:300]}")
             if done.returncode != 0:
                 raise Stop("switch_failed", summary + " The switch was not armed: " + (done.stderr or done.stdout).strip()[:300])
             repeat = bool(found) and not push_failures and ALREADY_ARMED in done.stdout
             summary += " The switch is armed: T3 swaps to it once idle (t3-switch-when-idle reports the result)."
+        if args.no_mini:
+            log("mini", "skipped (--no-mini)")
+        elif not repeat:
+            summary += " " + ship_to_mini(nightly, build_commit, log)
         if repeat:
             # The first run for this build already told the thread; a repeat offer of the same nightly ends quietly.
             summary = f"repeat run: {nightly} build {build_commit[:12]} is already built, pushed and armed; nothing new"
@@ -588,9 +619,11 @@ def trigger_gate(state, now, headroom_kib):
 
 
 def cmd_trigger(args):
-    # Off 4-10 Dec 2026 because the old trigger also swapped T3 mid-session. Back on, Shaan, 10 Dec: "see how we can
-    # auto-upgrade". Build-only: `run` without --switch never restarts T3; the new AppImage waits for his next normal
-    # restart. At most once a day, only with memory to spare, and inside a cgroup capped so it can't OOM the laptop.
+    # Off 4-10 Dec 2026 because the old trigger also swapped T3 mid-session. Build-only 10-13 Dec. Since 13 Dec (Shaan:
+    # "make sure our laptop and Mac Mini auto update without breaking any of the agents running") it arms the switch
+    # in --strict mode: T3 restarts only after 90 s with no turn running anywhere on the laptop, and never cuts one.
+    # The Mac mini follows through t3-siso-mini with the same rule. At most once a day, only with memory to spare,
+    # and inside a cgroup capped so it can't OOM the laptop.
     if subprocess.run(["systemctl", "--user", "is-active", "--quiet", UNIT]).returncode == 0:
         print(f"{UNIT} is already running")
         return 0
@@ -606,7 +639,7 @@ def cmd_trigger(args):
                            "--property=MemorySwapMax=2G", "--property=CPUWeight=20", "--property=IOWeight=20",
                            "--nice=15", "--setenv=PYTHONUNBUFFERED=1",
                            f"--setenv=PATH={os.environ.get('PATH', '')}:{HOME / '.local/bin'}",
-                           sys.executable, str(Path(__file__).resolve()), "run", "--offered", args.offered],
+                           sys.executable, str(Path(__file__).resolve()), "run", "--switch", "--offered", args.offered],
                           capture_output=True, text=True)
     if done.returncode == 0:
         state["last_auto_trigger"] = dt.datetime.now(dt.timezone.utc).timestamp()
@@ -633,6 +666,7 @@ def main():
                           "restarting several times a day: 'why the fuck do they need to run it every single goddamn fucking day\n"
                           "multiple times a day while I'm fucking working?'. A built AppImage waits for his next restart.")
     run.add_argument("--no-push", action="store_true", help="do not push branches or tags to the fork")
+    run.add_argument("--no-mini", action="store_true", help="do not build and ship the Mac mini's t3 runtime")
     run.add_argument("--force", action="store_true", help="run even if these inputs were already built or failed")
     run.add_argument("--use", action="append", default=[], metavar="NAME=REF",
                      help="build patch NAME from local REF (a fix not pushed yet); push then replaces the fork's branch")

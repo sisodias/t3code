@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""Put Shaan's Mac mini on the SISO T3 build the laptop just made, without cutting any agent's turn.
+
+Shaan, 13 Dec 2026: "make sure our laptop and Mac Mini auto update without breaking any of the agents running, and
+make sure we have minimal stuff on top of T3".
+
+The mini runs the headless `t3` runtime (launchd com.t3tools.t3code.service), not the AppImage. The laptop
+cross-builds that runtime from the same build commit; the mini only signs it and lets upstream's own `t3 update`
+install it, which runs T3's database preflight and its boot-service handoff (backup, trial boot, commit, recovery).
+This script adds only what upstream lacks: a SISO archive source and a zero-busy-turns gate.
+
+  t3-siso-mini build --nightly TAG [--commit SHA]   laptop: cross-build t3-<V>-darwin-arm64 in the build lane
+  t3-siso-mini ship --version V                     laptop: copy the archive and this script over, start `apply`
+  t3-siso-mini apply --version V [--max-wait-h N]   mini:   sign, wait for 0 busy turns for 90 s, back up the
+                                                            database, `t3 update V --yes`, check the service
+  t3-siso-mini idle                                 mini:   exit 0 when no turn is running, 1 otherwise
+  t3-siso-mini status                               the last result (`ship` side reads the mini's over SSH)
+
+V is <nightly>-siso-<build commit[:10]>, for example 0.1.17-nightly.20261212.6133-siso-d4838da952.
+
+`apply` never cuts a turn: it waits until no run is preparing, starting, running or waiting for 90 s in a row, checks
+again just before the update, and gives up after --max-wait-h hours (default 24) with the current build untouched.
+A newer `ship` supersedes a waiting `apply`. Each run logs to ~/.local/state/t3-siso-mini/.
+"""
+import argparse
+import datetime as dt
+import fcntl
+import functools
+import hashlib
+import http.server
+import json
+import os
+import shutil
+import socketserver
+import sqlite3
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+from pathlib import Path
+
+HOME = Path.home()
+STATE = HOME / ".local/state/t3-siso-mini"
+MINI_HOST = os.environ.get("T3_SISO_MINI_HOST", "shaansisodia@shaans-mac-mini")
+MINI_DIR = ".local/share/t3-siso-mini"  # relative to the mini's home
+ACTIVE = ("preparing", "starting", "running", "waiting")
+QUIET_S = 90
+POLL_S = 15
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+
+
+def utc():
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Log:
+    def __init__(self, name):
+        STATE.mkdir(parents=True, exist_ok=True)
+        self.path = STATE / f"{utc().replace(':', '')}-{name}.log"
+        self.file = open(self.path, "a", buffering=1)
+
+    def __call__(self, step, message):
+        line = f"{utc()} {step:<8} {message}"
+        print(line, flush=True)
+        self.file.write(line + "\n")
+
+
+class Stop(Exception):
+    pass
+
+
+def save_status(record):
+    STATE.mkdir(parents=True, exist_ok=True)
+    tmp = STATE / "status.json.tmp"
+    tmp.write_text(json.dumps(record, indent=2) + "\n")
+    tmp.replace(STATE / "status.json")
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(functools.partial(f.read, 1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run(log, label, argv, cwd=None, env=None, timeout=3600, tail=30):
+    done = subprocess.run(argv, cwd=cwd, env={**os.environ, **(env or {})}, capture_output=True, text=True,
+                          timeout=timeout)
+    said = (done.stdout + done.stderr).strip().splitlines()
+    log("run", f"{label} -> {done.returncode}")
+    if done.returncode != 0:
+        for line in said[-tail:]:
+            log("output", line)
+        raise Stop(f"{label} failed (exit {done.returncode})")
+    return done.stdout
+
+
+# ---------- laptop: build ----------
+
+def tools_dir():
+    return Path(__file__).resolve().parent.parent
+
+
+def lane():
+    stack = json.loads((tools_dir() / "stack.json").read_text())
+    return Path(os.path.expanduser(stack["lane"])), Path(os.path.expanduser(stack["installs"])), stack
+
+
+def toolchain(lane_dir, stack):
+    pkg = json.loads((lane_dir / "package.json").read_text())
+    node = pkg.get("engines", {}).get("node", "").lstrip("^~>= ")
+    pnpm = pkg.get("packageManager", "pnpm@12.14.0").split("@", 1)[1].split("+")[0]
+    argv = [part.format(node=node, pnpm=pnpm) for part in stack["toolchain"]]
+    argv[0] = shutil.which(argv[0]) or argv[0]
+    return argv
+
+
+def mini_version(nightly, commit):
+    return f"{nightly.lstrip('v')}-siso-{commit[:10]}"
+
+
+def cmd_build(args):
+    lane_dir, installs, stack = lane()
+    commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lane_dir, text=True).strip()
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lane_dir, text=True).strip()
+    log = Log("build")
+    if head != commit:
+        log("stop", f"the build lane is at {head[:12]}, not {commit[:12]}")
+        return 2
+    version = mini_version(args.nightly, commit)
+    out = installs / "mini" / version
+    archive = out / f"t3-{version}-darwin-arm64.unsigned.tar.gz"
+    if (out / "build.json").exists() and archive.exists():
+        log("done", f"already built: {archive}")
+        print(archive)
+        return 0
+    pnpm = toolchain(lane_dir, stack)
+    scratch = out.with_name(out.name + ".tmp")
+    shutil.rmtree(scratch, ignore_errors=True)
+    (scratch / "shim").mkdir(parents=True)
+    # build-cli-archive signs ad hoc with `codesign`, which Linux lacks; the mini signs the same files in `apply`.
+    shim = scratch / "shim/codesign"
+    shim.write_text("#!/bin/sh\nexit 0\n")
+    shim.chmod(0o755)
+    env = {"APP_VERSION": version, "CI": "1", "TMPDIR": str(scratch),
+           "PATH": f"{scratch / 'shim'}:{os.environ.get('PATH', '')}"}
+    try:
+        log("begin", f"darwin-arm64 runtime {version} from {commit[:12]}; log {log.path}")
+        run(log, "server build", [*pnpm, "exec", "node", "apps/server/scripts/cli.ts", "build"], lane_dir, env)
+        run(log, "build-exe darwin-arm64", [*pnpm, "exec", "node", "apps/server/scripts/cli.ts", "build-exe",
+                                            "--target", "darwin-arm64"], lane_dir, env)
+        # The resource monitor is a Rust binary built per target in upstream's release; take the same nightly's.
+        up = scratch / "upstream"
+        up.mkdir()
+        run(log, "upstream archive", ["gh", "release", "download", args.nightly, "-R", stack["upstream"]["repo"],
+                                      "-p", f"t3-{args.nightly.lstrip('v')}-darwin-arm64.tar.gz", "-D", str(up)])
+        tarball = next(up.glob("*.tar.gz"))
+        with tarfile.open(tarball) as t:
+            members = [m for m in t.getmembers() if "/resource-monitor/" in f"/{m.name}/" and
+                       not m.issym() and not m.islnk() and ".." not in Path(m.name).parts]
+            t.extractall(up, members=members)
+        monitor = next(p for p in up.rglob("resource-monitor") if p.is_dir())
+        built = scratch / "out"
+        run(log, "build-cli-archive mac", [*pnpm, "exec", "node", "scripts/build-cli-archive.ts", "--platform", "mac",
+                                           "--arch", "arm64", "--version", version, "--resource-monitor-dir",
+                                           str(monitor), "--output-dir", str(built)], lane_dir, env)
+        made = next(built.glob(f"t3-{version}-darwin-arm64.tar.gz"))
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(made), archive)
+        shutil.copy(lane_dir / "apps/server/resources/cli-entitlements.plist", out / "cli-entitlements.plist")
+        record = {"version": version, "nightly": args.nightly, "commit": commit, "archive": archive.name,
+                  "sha256": sha256(archive), "entitlements_sha256": sha256(out / "cli-entitlements.plist"),
+                  "built": utc()}
+        (out / "build.json").write_text(json.dumps(record, indent=2) + "\n")
+        log("done", f"{archive} ({archive.stat().st_size // (1 << 20)} MiB)")
+        print(archive)
+        return 0
+    except (Stop, StopIteration, OSError, subprocess.SubprocessError) as error:
+        log("stop", f"darwin build failed: {error!r}")
+        return 1
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def cmd_ship(args):
+    _, installs, _ = lane()
+    log = Log("ship")
+    out = installs / "mini" / args.version
+    record = json.loads((out / "build.json").read_text())
+    remote = f"{MINI_DIR}/{args.version}"
+    try:
+        run(log, "mkdir", [*SSH, MINI_HOST, f"mkdir -p {remote} .local/bin"], timeout=60)
+        run(log, "copy archive", ["scp", "-q", "-o", "BatchMode=yes", str(out / record["archive"]),
+                                  str(out / "cli-entitlements.plist"), str(out / "build.json"),
+                                  f"{MINI_HOST}:{remote}/"], timeout=1800)
+        run(log, "copy script", ["scp", "-q", "-o", "BatchMode=yes", str(Path(__file__).resolve()),
+                                 f"{MINI_HOST}:.local/bin/t3-siso-mini"], timeout=120)
+        # Superseding: a waiting apply for an older version sees `wanted` change and stops.
+        start = (f"chmod +x .local/bin/t3-siso-mini && echo {args.version} > {MINI_DIR}/wanted && "
+                 f"nohup /usr/bin/python3 .local/bin/t3-siso-mini apply --version {args.version} "
+                 f">> {MINI_DIR}/apply.out 2>&1 < /dev/null & echo started")
+        run(log, "start apply", [*SSH, MINI_HOST, f"bash -c '{start}'"], timeout=60)
+        log("done", f"{args.version} shipped; the mini applies it once no turn is running")
+        return 0
+    except (Stop, OSError, subprocess.SubprocessError) as error:
+        log("stop", f"ship failed: {error!r}")
+        return 1
+
+
+# ---------- mini: apply ----------
+
+def state_db():
+    db = HOME / ".t3/userdata/statev2.sqlite"
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
+    con.execute("pragma query_only = 1")
+    return con
+
+
+def busy_runs():
+    con = state_db()
+    try:
+        marks = ",".join("?" * len(ACTIVE))
+        return con.execute(f"select count(*) from orchestration_v2_projection_runs where status in ({marks})",
+                           ACTIVE).fetchone()[0]
+    finally:
+        con.close()
+
+
+def cmd_idle(_args):
+    n = busy_runs()
+    print(f"{n} run(s) mid-turn")
+    return 0 if n == 0 else 1
+
+
+def service_versions():
+    """Versions of the t3 runtimes the service is running now (`t3 serve` / `__service-launcher` processes)."""
+    ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
+    found = set()
+    for line in ps.splitlines():
+        if "/.t3/runtime/versions/" in line and (" serve" in line or "__service-launcher" in line):
+            found.add(line.split("/.t3/runtime/versions/", 1)[1].split("/", 1)[0])
+    return found
+
+
+def current_t3():
+    state = json.loads((HOME / ".t3/runtime/service-state.json").read_text())
+    # The newest installed runtime runs the update; the service may still run an older one.
+    for version in [state.get("activeVersion"), *sorted(service_versions(), reverse=True)]:
+        exe = HOME / ".t3/runtime/versions" / str(version) / "t3"
+        if version and exe.exists():
+            return exe
+    raise Stop("no installed t3 runtime found to run `t3 update` with")
+
+
+def wanted():
+    try:
+        return (HOME / MINI_DIR / "wanted").read_text().strip()
+    except OSError:
+        return None
+
+
+def sign_and_pack(log, version, src):
+    record = json.loads((src / "build.json").read_text())
+    archive = src / record["archive"]
+    if sha256(archive) != record["sha256"]:
+        raise Stop("archive sha256 does not match build.json")
+    if sha256(src / "cli-entitlements.plist") != record["entitlements_sha256"]:
+        raise Stop("entitlements sha256 does not match build.json")
+    work = src / "work"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    with tarfile.open(archive) as t:
+        for m in t.getmembers():
+            if m.name.startswith("/") or ".." in Path(m.name).parts:
+                raise Stop(f"unsafe path in archive: {m.name}")
+        t.extractall(work)
+    stem = f"t3-{version}-darwin-arm64"
+    content = work / stem
+    exe = content / "t3"
+    # The same files upstream's signMacArchiveContents signs, ad hoc, the executable with its entitlements.
+    libs = [p for p in content.rglob("*") if p.is_file() and not p.is_symlink() and
+            (p.name.endswith((".node", ".dylib")) or p.name in ("spawn-helper", "t3-resource-monitor"))]
+    for target in libs:
+        run(log, f"codesign {target.relative_to(content)}", ["codesign", "--force", "--sign", "-", str(target)])
+    run(log, "codesign t3", ["codesign", "--force", "--sign", "-", "--entitlements",
+                             str(src / "cli-entitlements.plist"), str(exe)])
+    run(log, "verify signature", ["codesign", "--verify", "--strict", str(exe)])
+    said = run(log, "t3 --version", [str(exe), "--version"], timeout=120).strip()
+    if version not in said:
+        raise Stop(f"the signed t3 reports {said!r}, not {version}")
+    mirror = src / "mirror" / f"v{version}"
+    shutil.rmtree(src / "mirror", ignore_errors=True)
+    mirror.mkdir(parents=True)
+    packed = mirror / f"{stem}.tar.gz"
+    run(log, "pack", ["tar", "-czf", str(packed), "-C", str(work), stem])
+    (mirror / "SHA256SUMS").write_text(f"{sha256(packed)}  {packed.name}\n")
+    shutil.rmtree(work, ignore_errors=True)
+    return src / "mirror"
+
+
+def wait_for_quiet(log, version, max_wait_s):
+    start = time.time()
+    quiet_since = None
+    last_said = None
+    while True:
+        if wanted() not in (None, version):
+            raise Stop(f"superseded by {wanted()}")
+        n = busy_runs()
+        now = time.time()
+        if n == 0:
+            quiet_since = quiet_since or now
+            if now - quiet_since >= QUIET_S:
+                log("idle", f"no turn running for {QUIET_S} s")
+                return
+        else:
+            quiet_since = None
+        if n != last_said:
+            log("wait", f"{n} run(s) mid-turn; waiting for {QUIET_S} s with none")
+            last_said = n
+        if now - start > max_wait_s:
+            raise Stop(f"gave up after {max_wait_s // 3600} h: never {QUIET_S} s without a running turn")
+        time.sleep(POLL_S)
+
+
+def backup(log):
+    tool = HOME / ".local/bin/t3-db-backup"
+    if not tool.exists():
+        raise Stop("~/.local/bin/t3-db-backup is missing; not updating without a fresh database copy")
+    run(log, "t3-db-backup run", [str(tool), "run", "--force"], timeout=3600)
+    run(log, "t3-db-backup verify", [str(tool), "verify", "--quick"], timeout=3600)
+
+
+def serve(directory):
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(directory))
+    handler.log_message = lambda *a, **k: None
+    server = socketserver.TCPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def cmd_apply(args):
+    log = Log("apply")
+    src = HOME / MINI_DIR / args.version
+    lock = open(HOME / MINI_DIR / "apply.lock", "w")
+    record = {"version": args.version, "started": utc(), "log": str(log.path), "outcome": "running"}
+    # A waiting apply for an older version notices `wanted` within POLL_S and releases the lock.
+    deadline = time.time() + 4 * POLL_S
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.time() > deadline:
+                log("stop", "another apply holds the lock")
+                return 3
+            time.sleep(2)
+    try:
+        if args.version in service_versions():
+            record.update(outcome="ok", message=f"the service already runs {args.version}")
+            log("done", record["message"])
+            return 0
+        save_status({**record, "outcome": "preparing"})
+        mirror = sign_and_pack(log, args.version, src)
+        save_status({**record, "outcome": "waiting for idle"})
+        wait_for_quiet(log, args.version, int(args.max_wait_h * 3600))
+        db = HOME / ".t3/userdata/statev2.sqlite"
+        need = 2.5 * db.stat().st_size + (4 << 30)
+        free = shutil.disk_usage(HOME).free
+        if free < need:
+            raise Stop(f"only {free >> 30} GiB free; need {int(need) >> 30} GiB for the backup and T3's trial copy")
+        backup(log)
+        if busy_runs() != 0:
+            # The backup took a while; a turn that started meanwhile is waited out again.
+            wait_for_quiet(log, args.version, int(args.max_wait_h * 3600))
+        server = serve(mirror)
+        try:
+            t3 = current_t3()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            log("update", f"{t3} update {args.version} --yes (archive from {base})")
+            done = subprocess.run([str(t3), "update", args.version, "--yes"], capture_output=True, text=True,
+                                  env={**os.environ, "T3CODE_RELEASE_BASE_URL": base}, timeout=3600)
+            for line in (done.stdout + done.stderr).strip().splitlines()[-25:]:
+                log("output", line)
+            if done.returncode != 0:
+                raise Stop(f"t3 update exited {done.returncode}; T3's launcher keeps or restores the current build")
+        finally:
+            server.shutdown()
+        for _ in range(40):
+            if args.version in service_versions():
+                break
+            time.sleep(5)
+        else:
+            raise Stop(f"t3 update finished but the service is not running {args.version} after 200 s")
+        record.update(outcome="ok", message=f"the mini's T3 service runs {args.version}")
+        log("done", record["message"])
+        shutil.rmtree(src / "mirror", ignore_errors=True)
+        return 0
+    except (Stop, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
+        record.update(outcome="stopped", message=str(error))
+        log("stop", str(error))
+        return 1
+    finally:
+        record["finished"] = utc()
+        save_status(record)
+
+
+def cmd_status(_args):
+    local = STATE / "status.json"
+    if sys.platform == "darwin":
+        print(local.read_text() if local.exists() else "{}")
+        return 0
+    done = subprocess.run([*SSH, MINI_HOST, f"cat .local/state/t3-siso-mini/status.json 2>/dev/null || echo '{{}}'"],
+                          capture_output=True, text=True, timeout=30)
+    print(done.stdout.strip() or done.stderr.strip())
+    return done.returncode
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("--nightly", required=True)
+    b.add_argument("--commit")
+    sub.add_parser("ship").add_argument("--version", required=True)
+    a = sub.add_parser("apply")
+    a.add_argument("--version", required=True)
+    a.add_argument("--max-wait-h", type=float, default=24.0)
+    sub.add_parser("idle")
+    sub.add_parser("status")
+    args = parser.parse_args()
+    return {"build": cmd_build, "ship": cmd_ship, "apply": cmd_apply, "idle": cmd_idle,
+            "status": cmd_status}[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

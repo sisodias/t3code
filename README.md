@@ -66,7 +66,8 @@ Enable Thread groups in T3 Labs. Run `systemctl --user daemon-reload`, then `sys
 5. Runs each patch's tests and the build checks there. Any failure names the patch and keeps the current build.
 6. Builds the arm64 AppImage into `~/.local/share/t3code/siso-<version>-<commit>/`, with `build.json` beside it. The app's update feed points at upstream, so T3 keeps offering new nightlies. The build's glibc ceiling is this machine's glibc (`getconf GNU_LIBC_VERSION`), because node-pty compiles against it.
 7. Pushes the rebased patch branches with `--force-with-lease`, plus `siso/build` and a `siso/<version>-<commit>` tag. Fast-forwards the fork's `main` to the nightly.
-8. Stops there by default: the new AppImage waits for Shaan's next restart. Only `run --switch` arms `bin/t3-switch-when-idle --to <AppImage>`, which waits until T3 has no turn running, swaps the app, checks it is healthy, and rolls back to the previous build if not.
+8. With `run --switch` (what the automatic trigger uses), arms `bin/t3-switch-when-idle --to <AppImage> --strict`. The switch waits until no turn has run on the laptop for 90 s. It never cuts a turn, and gives up after 6 h. Then it swaps the app hidden, checks it is healthy, and rolls back to the previous build if not. A plain `run` builds only.
+9. Cross-builds the same build commit as the Mac mini's `t3` runtime and ships it there with `bin/t3-siso-mini` (see below). A failure there is reported and never fails the laptop build. `--no-mini` skips it.
 
 Logs, `state.json` and `history.log` are in `~/.local/state/t3-siso-update/`. Results and failures go to `notify_thread` in `stack.json`; a run's `--wake THREAD` overrides it.
 
@@ -74,7 +75,7 @@ Measured files, such as `agentContextBudget.json`, merge with `bin/siso-sum-json
 
 ## What starts it: T3 offering an update
 
-**Off since 4 Dec 2026.** `t3-siso-update trigger` prints that automatic updates are off and builds nothing (Shaan: stop restarting T3). Build by hand with `t3-siso-update run`. To turn it back on, remove the early `return` in `cmd_trigger`. What follows is how it works when it is on.
+**On, with a strict idle gate, since 13 Dec 2026** (Shaan: "make sure our laptop and Mac Mini auto update without breaking any of the agents running"). History: off 4–10 Dec because the old switch restarted T3 mid-session; build-only 10–13 Dec. Now the trigger runs `run --switch`. The laptop restarts onto the new build only after 90 s with no running turn. The mini follows under the same rule. At most one automatic build a day.
 
 Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own update check, which runs at startup and every 4 hours inside T3; SISO adds no timer.
 
@@ -85,6 +86,16 @@ Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own up
 A run is skipped when the same nightly and patch tips have already been built, or have already failed. `run --force` overrides that.
 
 A repeat run on a build already shipped (built, its tag on the fork at the same commit, the switch already armed for it) ends ok and sends no message.
+
+## The Mac mini: `bin/t3-siso-mini`
+
+The mini runs the headless `t3` runtime under launchd (`com.t3tools.t3code.service`), not the AppImage. Nothing is built there: its memory is busy with agents.
+
+1. `build` (laptop, in the build lane at the build commit): `APP_VERSION=<V> cli.ts build` and `cli.ts build-exe --target darwin-arm64`, then upstream's `build-cli-archive.ts --platform mac`. The resource monitor (Rust, built per target) comes from upstream's own darwin-arm64 archive of the same nightly. `codesign` is a no-op shim here, so the archive is unsigned. V is `<nightly>-siso-<build commit[:10]>`.
+2. `ship`: copies the archive, `cli-entitlements.plist` and this script to the mini. It writes the wanted version, which supersedes any older waiting `apply`, and starts `apply` there in the background.
+3. `apply` (mini): checks the sha256s, then signs ad hoc the same files upstream's `signMacArchiveContents` signs, and checks `t3 --version`. It repacks the archive with `SHA256SUMS` and waits for **90 s with no run preparing, starting, running or waiting**, giving up after 24 h. It checks disk space for the backup and T3's trial copy, then runs `t3-db-backup run --force` and `verify --quick`. Once the mini is still idle, it runs upstream's own `T3CODE_RELEASE_BASE_URL=http://127.0.0.1:<port> t3 update <V> --yes`. That does T3's database preflight and the boot-service handoff (backup, trial boot, commit, recovery). Last, it checks the service runs V.
+
+`t3-siso-mini status` (from either machine) shows the last result. Logs are in `~/.local/state/t3-siso-mini/`. On restarts, T3's own **Continue threads after a server update** setting (on by default on both machines) resumes any thread a crash or reboot cut. The idle gates mean an update never relies on it.
 
 ## Exit codes
 
