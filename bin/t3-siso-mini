@@ -198,10 +198,11 @@ def cmd_ship(args):
         run(log, "copy script", ["scp", "-q", "-o", "BatchMode=yes", str(Path(__file__).resolve()),
                                  f"{MINI_HOST}:.local/bin/t3-siso-mini"], timeout=120)
         # Superseding: a waiting apply for an older version sees `wanted` change and stops.
+        # Only `apply` goes to the background (braces), with every descriptor off the SSH channel, so SSH returns.
         start = (f"chmod +x .local/bin/t3-siso-mini && echo {args.version} > {MINI_DIR}/wanted && "
-                 f"nohup /usr/bin/python3 .local/bin/t3-siso-mini apply --version {args.version} "
-                 f">> {MINI_DIR}/apply.out 2>&1 < /dev/null & echo started")
-        run(log, "start apply", [*SSH, MINI_HOST, f"bash -c '{start}'"], timeout=60)
+                 f"{{ nohup /usr/bin/python3 .local/bin/t3-siso-mini apply --version {args.version} "
+                 f">> {MINI_DIR}/apply.out 2>&1 < /dev/null & }} && echo started")
+        run(log, "start apply", [*SSH[:1], "-n", *SSH[1:], MINI_HOST, f"bash -c '{start}'"], timeout=60)
         log("done", f"{args.version} shipped; the mini applies it once no turn is running")
         return 0
     except (Stop, OSError, subprocess.SubprocessError) as error:
