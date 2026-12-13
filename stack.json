@@ -107,6 +107,52 @@
       ]
     },
     {
+      "name": "failed-wake-redeliver",
+      "branch": "siso/failed-wake-redeliver",
+      "base": "limit-fallback",
+      "why": "A delegated child's wake that reaches its parent owner thread but fails mid-run (for example a transient provider error) left the parent stranded: 8 of 1,508 delegated tasks in a 7-day fleet audit, 7 rescued by hand. The wake is sent again once, replayed verbatim if the failed run did nothing, otherwise with a reconcile-first warning; user stops, permission or validation errors, and usage-limit or safeguard failures are left to their own handlers ([fork PR](https://github.com/sisodias/t3code/pull/21)).",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/story/regressions/failed-wake.story.ts",
+            "src/orchestration-v2/story/specs/delegated-completion.story.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "idle-compaction-codex-120k",
+      "branch": "siso/idle-compaction-codex-120k",
+      "base": "limit-fallback",
+      "why": "Long Claude and Codex threads sat between 120K and 200K tokens, never compacted: 4,470 Claude and 361 Codex turns, and Codex was excluded from idle and stale-return compaction altogether. The compaction floor drops to 120K and Codex joins idle compaction on a 10 to 60 minute window after its turn ([fork PR](https://github.com/sisodias/t3code/pull/23)).",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/IdleCompaction.test.ts"
+          ]
+        },
+        {
+          "cwd": "packages/client-runtime",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/state/contextWindow.test.ts"
+          ]
+        }
+      ]
+    },
+    {
       "name": "spawn-quota-check",
       "branch": "siso/spawn-quota-check",
       "base": "upstream",
