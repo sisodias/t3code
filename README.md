@@ -10,6 +10,8 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | glibc-ceiling: a build made on this laptop may use its own glibc | `siso/linux-glibc-ceiling` | nightly | draft in `upstream-pr/linux-glibc-ceiling.md` |
 | safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 | limit-fallback: a turn that hits its seat's usage limit, in any thread or delegated child, is sent again once on `limitFallbackModelSelection` ([fork PR](https://github.com/sisodias/t3code/pull/13)) | `siso/limit-fallback` | safeguard-fallback | SISO-only for now |
+| failed-wake-redeliver: a delegated child's wake that fails mid-run is sent to the parent again once, reconcile-first if the failed run did work ([fork PR](https://github.com/sisodias/t3code/pull/21)) | `siso/failed-wake-redeliver` | limit-fallback | SISO-only for now |
+| idle-compaction-codex-120k: compaction floor 120K, and Codex threads join idle and stale-return compaction ([fork PR](https://github.com/sisodias/t3code/pull/23)) | `siso/idle-compaction-codex-120k` | limit-fallback | SISO-only for now |
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
 
