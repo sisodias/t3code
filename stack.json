@@ -200,6 +200,37 @@
           ]
         }
       ]
+    },
+    {
+      "name": "rooms",
+      "branch": "siso/rooms-mvp",
+      "base": "upstream",
+      "why": "Shaan, 13 Dec 2026: agent-first Glass-Wall Rooms for HALO and multi-model collaboration. Talk to any agent (t3_room_manage) to spin up read-only advisors beside a cooking @lead, share live mid-turn @lead shadow context and passive Glass-Wall deltas on native T3 turns without waking sleeping agents, and feed synthesized findings back to @lead ([fork PR](https://github.com/sisodias/t3code/pull/25)).",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "packages/contracts",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/rpc.test.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/room/RoomService.test.ts",
+            "src/auth/RpcAuthorization.test.ts",
+            "src/mcp/McpHttpServer.test.ts",
+            "src/mcp/advertisedJsonSchema.test.ts",
+            "src/provider/AgentContextBudget.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [

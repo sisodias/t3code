@@ -14,6 +14,7 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | idle-compaction-codex-120k: compaction floor 120K, and Codex threads join idle and stale-return compaction ([fork PR](https://github.com/sisodias/t3code/pull/23)) | `siso/idle-compaction-codex-120k` | limit-fallback | SISO-only for now |
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
+| rooms: agent-first Glass-Wall Rooms (`t3_room_manage`, passive live `@lead` shadow on native turns, minimal native `Turn into room` / `Room` header menu opening native `SideThreadPane` tabs) ([fork PR](https://github.com/sisodias/t3code/pull/25)) | `siso/rooms-mvp` | nightly | pitched on [Discussion #28959](https://github.com/pingdotgg/t3code/discussions/28959#discussioncomment-20371821) |
 
 The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling) or keeps agents running (fallbacks, quota check, thread-move) and upstream has nothing like it. UI changes go upstream or not at all.
 
