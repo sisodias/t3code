@@ -6,41 +6,34 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 
 | Patch | Branch | Base | Upstream |
 | --- | --- | --- | --- |
-| no-queue: messages join the running turn | `siso/no-queue` | nightly | draft in `upstream-pr/no-queue.md` |
 | updates: T3's update offer starts a SISO rebuild | `siso/updates` | nightly | SISO-only, never upstream |
 | glibc-ceiling: a build made on this laptop may use its own glibc | `siso/linux-glibc-ceiling` | nightly | draft in `upstream-pr/linux-glibc-ceiling.md` |
-| video-backgrounds | `feat/theme-video-backgrounds` (#1) | nightly | draft is the body of #1 |
-| background-page | `feat/theme-background-page` (#2) | video-backgrounds | draft is the body of #2 |
-| fleet: a Fleet button lists every machine's agents | `siso/fleet` (#6) | nightly | draft is the body of #6 |
-| fleet-doing: fleet rows say what each agent is doing | `siso/fleet-doing` (#7) | fleet | draft is the body of #7 |
-| Subscription billing dates in Usage | `siso/usage-billing-dates` | nightly | [upstream idea](https://github.com/pingdotgg/t3code/discussions/43760), [fork PR](https://github.com/sisodias/t3code/pull/8) |
 | safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 | limit-fallback: a turn that hits its seat's usage limit, in any thread or delegated child, is sent again once on `limitFallbackModelSelection` ([fork PR](https://github.com/sisodias/t3code/pull/13)) | `siso/limit-fallback` | safeguard-fallback | SISO-only for now |
-| agent-info: an Info button shows the card each agent writes about itself ([fork PR](https://github.com/sisodias/t3code/pull/15)) | `siso/agent-info` | nightly | SISO-only for now |
-| compact-composer-mic: dictation starts from the collapsed phone composer | `siso/compact-composer-mic` | nightly | SISO-only for now |
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
-| machine-folder groups open threads by host and adds Move thread to the header | `siso/machine-folder` | folder-thread-groups | SISO only |
 
-### Work on another machine
+The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling) or keeps agents running (fallbacks, quota check, thread-move) and upstream has nothing like it. UI changes go upstream or not at all.
 
-In **Settings → Labs**, turn on **Boring sidebar (group by project)**. Pin one project on the destination and choose the **Server** icon. Use a project whose checkouts belong to one machine. Under **All projects**, that folder collects its machine’s open threads. Live children and running pinned threads also have shortcuts there. The **+** starts a draft in the marked project. Changing the icon or unpinning restores normal folders. Each thread keeps its own project and files.
-
-Choose **Move thread** in the header, pick a linked machine and confirm when the current turn and its agents have finished. An agent can propose its own move with `t3_thread_handoff`. For a return trip, link the machines in both directions. Use a Git checkout with a commit on each host. Choose the corresponding project if T3 asks. General workspace folders outside Git can first use **Move to project…** while idle. That step changes where future turns run and leaves existing files behind.
-
-T3 carries recent conversation text and eligible Git changes into the continuation. **Open original** on the move divider opens the previous machine’s read-only history. For several moves, follow each divider back. Keep every source environment and its T3 data available, including a persistent T3 home on any container. Ignored files, local provider logins and running processes stay on the original host.
-
-Dropped patches. Their branches stay on the fork for reference:
+Dropped patches. Their branches stay on the fork; to bring one back, add its entry to `stack.json` again:
 
 | Patch | Branch | Dropped | Why |
 | --- | --- | --- | --- |
 | one-list: the sidebar lists linked machines' open chats | `siso/one-list` | 9 Dec 2026, v0.1.16-nightly.20261209.5954 | Upstream covers it. Since #49797 every machine on the T3 Connect account connects automatically, and the sidebar lists every connected machine's threads on web, desktop and mobile (`docs/user/thread-sidebar.md`). #51000 also groups related threads across machines. A machine on another account appears once it is added under Settings → Environments. The Fleet button still lists peer-linked machines' agents. |
+| folder-thread-groups: render thread groups inside boring-sidebar project folders | `siso/folder-thread-groups` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Stock T3's normal sidebar (Boring sidebar off) gives collapsible cross-project/cross-machine Thread Groups with full drag-and-drop and the Working section; Boring sidebar disabled drag-and-drop and added project-folder clutter. |
+| machine-folder: collect a machine's threads in a pinned server folder + header Move thread | `siso/machine-folder` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Replaced by stock T3 cross-machine Thread Groups (SISO, HALO, Eric, Personal) with Boring sidebar off, and stock T3 thread handoff. |
+| no-queue: messages join the running turn | `siso/no-queue` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Upstream covers it: Settings → follow-up behaviour **Steer** sends a message into the running turn (`followUpBehavior: "steer"`). |
+| video-backgrounds (+ background-page) | `feat/theme-video-backgrounds` (#1) | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Shaan, 13 Dec: "minimal stuff on top of T3 so we actually get all of its benefits". Cosmetic, 1.4k lines across 18 files. |
+| usage-billing-dates | `siso/usage-billing-dates-v2` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. Cosmetic, and it stopped the 13 Dec build by conflicting with the other patches in `apps/server/src/cli/thread.ts`. |
+| compact-composer-mic | `siso/compact-composer-mic` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. UI only. |
+| agent-info | `siso/agent-info-v2` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. UI card; no agent instructions depend on it. |
+| fleet, fleet-doing | `siso/fleet`, `siso/fleet-doing` | before 13 Dec 2026 | Not in `stack.json`; upstream's sidebar lists every connected machine's threads. |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
 ### Automatic thread groups
 
-The optional Linux user service files new, ungrouped threads in selected projects. HALO projects share one group. Within the selected SISO projects, a title mentioning HALO, Agent Kit, SISO Agency or Bedrock can refine the project default. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
+The optional Linux user service files new, ungrouped threads in selected projects into your configured T3 thread groups (such as `SISO`, `HALO`, `Eric`, and `Personal`). Within SISO workspaces, a title mentioning HALO files to `HALO`. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
 
 The service reads new rows from the local T3 projection every five seconds. It waits eight seconds for a title, or up to 75 seconds for a placeholder. Only the T3 CLI client writes group membership. The checkpoint stores a row number and pending IDs, plus the group keys for settled threads when flat history is enabled. No model calls or T3 restart are needed.
 
@@ -53,8 +46,8 @@ Install the two scripts from `bin/t3-auto-groups` and `bin/t3-group-client.mjs` 
 | `database` | Absolute path to that instance’s `userdata/statev2.sqlite` |
 | `start` | Earliest eligible creation time in UTC ISO format with milliseconds and a trailing Z |
 | `projects` | Object mapping each allowed T3 project ID to its default group key |
-| `groups` | Map each of `general`, `bedrock`, `kit` and `halo` to the existing T3 group’s `id` and `name` |
-| `sidebarOrder` | Optional list of all four group keys in pin order, such as `["general", "bedrock", "kit", "halo"]` |
+| `groups` | Map each group key (e.g. `siso`, `halo`, `eric`, `personal`) to the T3 group’s `id` and `name` |
+| `sidebarOrder` | Optional list of every group key in pin order, such as `["siso", "halo", "eric", "personal"]` |
 
 With `sidebarOrder`, the service keeps one flat Settled list for those groups. It records each thread’s group before removing the membership, leaving the settlement time unchanged. A reopened thread returns to its previous group unless it already has a new one. Keep the local checkpoint between updates. Removing the option stops future repairs and leaves already flattened threads ungrouped.
 
@@ -73,7 +66,8 @@ Enable Thread groups in T3 Labs. Run `systemctl --user daemon-reload`, then `sys
 5. Runs each patch's tests and the build checks there. Any failure names the patch and keeps the current build.
 6. Builds the arm64 AppImage into `~/.local/share/t3code/siso-<version>-<commit>/`, with `build.json` beside it. The app's update feed points at upstream, so T3 keeps offering new nightlies. The build's glibc ceiling is this machine's glibc (`getconf GNU_LIBC_VERSION`), because node-pty compiles against it.
 7. Pushes the rebased patch branches with `--force-with-lease`, plus `siso/build` and a `siso/<version>-<commit>` tag. Fast-forwards the fork's `main` to the nightly.
-8. Stops there by default: the new AppImage waits for Shaan's next restart. Only `run --switch` arms `bin/t3-switch-when-idle --to <AppImage>`, which waits until T3 has no turn running, swaps the app, checks it is healthy, and rolls back to the previous build if not.
+8. With `run --switch` (what the automatic trigger uses), arms `bin/t3-switch-when-idle --to <AppImage> --strict`. The switch waits until no turn has run on the laptop for 90 s. It never cuts a turn, and gives up after 6 h. Then it swaps the app hidden, checks it is healthy, and rolls back to the previous build if not. A plain `run` builds only.
+9. Cross-builds the same build commit as the Mac mini's `t3` runtime and ships it there with `bin/t3-siso-mini` (see below). A failure there is reported and never fails the laptop build. `--no-mini` skips it.
 
 Logs, `state.json` and `history.log` are in `~/.local/state/t3-siso-update/`. Results and failures go to `notify_thread` in `stack.json`; a run's `--wake THREAD` overrides it.
 
@@ -81,7 +75,7 @@ Measured files, such as `agentContextBudget.json`, merge with `bin/siso-sum-json
 
 ## What starts it: T3 offering an update
 
-**Off since 4 Dec 2026.** `t3-siso-update trigger` prints that automatic updates are off and builds nothing (Shaan: stop restarting T3). Build by hand with `t3-siso-update run`. To turn it back on, remove the early `return` in `cmd_trigger`. What follows is how it works when it is on.
+**On, with a strict idle gate, since 13 Dec 2026** (Shaan: "make sure our laptop and Mac Mini auto update without breaking any of the agents running"). History: off 4–10 Dec because the old switch restarted T3 mid-session; build-only 10–13 Dec. Now the trigger runs `run --switch`. The laptop restarts onto the new build only after 90 s with no running turn. The mini follows under the same rule. At most one automatic build a day.
 
 Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own update check, which runs at startup and every 4 hours inside T3; SISO adds no timer.
 
@@ -92,6 +86,16 @@ Shaan's rule is "Nothing runs on a timer". The `updates` patch hooks T3's own up
 A run is skipped when the same nightly and patch tips have already been built, or have already failed. `run --force` overrides that.
 
 A repeat run on a build already shipped (built, its tag on the fork at the same commit, the switch already armed for it) ends ok and sends no message.
+
+## The Mac mini: `bin/t3-siso-mini`
+
+The mini runs the headless `t3` runtime under launchd (`com.t3tools.t3code.service`), not the AppImage. Nothing is built there: its memory is busy with agents.
+
+1. `build` (laptop, in the build lane at the build commit): `APP_VERSION=<V> cli.ts build` and `cli.ts build-exe --target darwin-arm64`, then upstream's `build-cli-archive.ts --platform mac`. The resource monitor (Rust, built per target) comes from upstream's own darwin-arm64 archive of the same nightly. `codesign` is a no-op shim here, so the archive is unsigned. V is `<nightly>-siso-<build commit[:10]>`.
+2. `ship`: copies the archive, `cli-entitlements.plist` and this script to the mini. It writes the wanted version, which supersedes any older waiting `apply`, and starts `apply` there in the background.
+3. `apply` (mini): checks the sha256s, then signs ad hoc the same files upstream's `signMacArchiveContents` signs, and checks `t3 --version`. It repacks the archive with `SHA256SUMS` and waits for **90 s with no run preparing, starting, running or waiting**, giving up after 24 h. It checks disk space for the backup and T3's trial copy, then runs `t3-db-backup run --force` and `verify --quick`. Once the mini is still idle, it runs upstream's own `T3CODE_RELEASE_BASE_URL=http://127.0.0.1:<port> t3 update <V> --yes`. That does T3's database preflight and the boot-service handoff (backup, trial boot, commit, recovery). Last, it checks the service runs V.
+
+`t3-siso-mini status` (from either machine) shows the last result. Logs are in `~/.local/state/t3-siso-mini/`. On restarts, T3's own **Continue threads after a server update** setting (on by default on both machines) resumes any thread a crash or reboot cut. The idle gates mean an update never relies on it.
 
 ## Exit codes
 

@@ -106,20 +106,25 @@ class Arm(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    def run_once(self, arm_result, push_failures=()):
+    def run_once(self, arm_result, push_failures=(), mini=None):
         tmp = Path(tempfile.mkdtemp())
         sent = []
+        self.calls = []
+        mini_results = list(mini or [])
         image = tmp / "T3-Code-Nightly-arm64.AppImage"
 
         def run(argv, **kw):
             if argv[0] == "ldconfig":
                 return done(0, "\tlibcrypt.so.1 (libc6,AArch64) => /usr/lib/libcrypt.so.1\n")
+            self.calls.append(argv)
+            if argv[0] == sys.executable and argv[1].endswith("t3-siso-mini"):
+                return mini_results.pop(0)
             if argv[0] == sys.executable and "arm" in argv:
                 return arm_result
             raise AssertionError(f"unexpected call {argv}")
 
         args = SimpleNamespace(offered="0.1.14-nightly.20261202.5611", no_push=False, no_switch=False, nightly=None,
-                               use=[], force=False, wake=None)
+                               use=[], force=False, wake=None, no_mini=mini is None)
         patches = [{"name": "updates", "source": "s" * 40}]
         with mock.patch.multiple(
             update, STATE=tmp / "state", LANE=tmp, git=lambda *a, **k: done(0), out=lambda *a: "0",
@@ -153,6 +158,23 @@ class Run(unittest.TestCase):
         code, sent = self.run_once(done(0, f"x {update.ALREADY_ARMED}"), push_failures=["refs/tags/x:refs/tags/x"])
         self.assertEqual(code, 0)
         self.assertEqual(len(sent), 1)
+
+    def test_arm_waits_strictly_for_no_running_turn(self):
+        self.run_once(done(0, ""))
+        arm = next(argv for argv in self.calls if "arm" in argv)
+        self.assertIn("--strict", arm)
+
+    def test_mini_is_built_then_shipped_and_reported(self):
+        code, sent = self.run_once(done(0, ""), mini=[done(0, "/x.tar.gz"), done(0, "shipped")])
+        self.assertEqual(code, 0)
+        mini = [argv[2] for argv in self.calls if argv[1].endswith("t3-siso-mini")]
+        self.assertEqual(mini, ["build", "ship"])
+        self.assertIn("Mac mini switches to", sent[0])
+
+    def test_mini_failure_never_fails_the_laptop_build(self):
+        code, sent = self.run_once(done(0, ""), mini=[done(1, "", "boom")])
+        self.assertEqual(code, 0)
+        self.assertIn("Mac mini build failed", sent[0])
 
 
 if __name__ == "__main__":
