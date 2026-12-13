@@ -2,7 +2,9 @@ import {
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
+  RoomServiceError,
 } from "@t3tools/contracts";
+import * as RoomService from "./room/RoomService.ts";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
@@ -3389,6 +3391,21 @@ const layerWsRpc = (
         const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
         const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
         const deviceService = yield* DeviceService.DeviceService;
+        const roomService = Option.getOrUndefined(
+          yield* Effect.serviceOption(RoomService.RoomService),
+        );
+        const requireRoomService = (): Effect.Effect<
+          RoomService.RoomServiceShape,
+          RoomServiceError
+        > =>
+          roomService
+            ? Effect.succeed(roomService)
+            : Effect.fail(
+                new RoomServiceError({
+                  code: "storage_error",
+                  message: "T3 Rooms service is not mounted in this server runtime.",
+                }),
+              );
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
         const random = yield* SecureRandom.SecureRandom;
         const serverCommandId = (tag: string) =>
@@ -3960,6 +3977,34 @@ const layerWsRpc = (
           [WS_METHODS.workflowsSaveDefinition]: (input) =>
             workflowDefinitions.save(input.name, input.source),
           [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+          [WS_METHODS.roomsList]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.listRooms(input))),
+          [WS_METHODS.roomsGet]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.getRoom(input))),
+          [WS_METHODS.roomsForThread]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.findForThread(input))),
+          [WS_METHODS.roomsSubscribe]: (input) =>
+            Stream.unwrap(requireRoomService().pipe(Effect.map((rooms) => rooms.subscribe(input)))),
+          [WS_METHODS.roomsPromoteThread]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.promoteThread(input))),
+          [WS_METHODS.roomsAddMember]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.addMember(input))),
+          [WS_METHODS.roomsUpdateMember]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.updateMember(input))),
+          [WS_METHODS.roomsRemoveMember]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.removeMember(input))),
+          [WS_METHODS.roomsUpdate]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.updateRoom(input))),
+          [WS_METHODS.roomsPostMessage]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.postUserMessage(input))),
+          [WS_METHODS.roomsFeedLead]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.feedLead(input))),
+          [WS_METHODS.roomsApproveProposal]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.approveProposal(input))),
+          [WS_METHODS.roomsStop]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.stopRoom(input))),
+          [WS_METHODS.roomsArchive]: (input) =>
+            requireRoomService().pipe(Effect.flatMap((rooms) => rooms.archiveRoom(input))),
           [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
             scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
           [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
@@ -5188,6 +5233,7 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    const roomService = Option.getOrUndefined(yield* Effect.serviceOption(RoomService.RoomService));
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5238,6 +5284,9 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                roomService ? Layer.succeed(RoomService.RoomService, roomService) : Layer.empty,
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(
