@@ -3,13 +3,21 @@ import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompacti
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
-// Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
-// that a cold re-read is cheap, so compacting mostly loses context for little
-// saving.
+// Claude Code's idleCompaction won't go below 100K. Below 120K a cold re-read
+// is cheap, so compacting mostly loses context for little saving.
 const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
+// Codex reports token usage but not a prompt-cache TTL. Wait briefly after a
+// turn finishes so active coding bursts or delegated wakes are never interrupted,
+// and bound the window so stale threads do not compact unexpectedly later.
+const CODEX_IDLE_DELAY_MS = 10 * 60_000;
+const CODEX_IDLE_WINDOW_MS = 60 * 60_000;
+
+export function isIdleCompactionDriver(driver: string | null | undefined): boolean {
+  return driver === "claudeAgent" || driver === "codex";
+}
 
 export type IdleCompactionRecords = Pick<
   OrchestrationV2ThreadProjection,
@@ -87,9 +95,10 @@ export function idleCompactionWindow(
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
-  // The thread's current selection receives the /compact, so it must still be this Claude session.
+  // The thread's current selection receives the /compact, so it must still be this session.
   if (
-    providerThread?.driver !== "claudeAgent" ||
+    providerThread === undefined ||
+    !isIdleCompactionDriver(providerThread.driver) ||
     providerThread.id !== latestRun.providerThreadId ||
     providerThread.providerInstanceId !== thread.providerInstanceId ||
     latestRun.providerInstanceId !== thread.providerInstanceId
@@ -100,6 +109,12 @@ export function idleCompactionWindow(
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
+  if (providerThread.driver === "codex") {
+    const completedMs = DateTime.toEpochMillis(latestRun.completedAt);
+    const endMs = completedMs + CODEX_IDLE_WINDOW_MS;
+    if (!Number.isFinite(completedMs) || nowMs >= endMs) return null;
+    return { runId: latestRun.id, startMs: completedMs + CODEX_IDLE_DELAY_MS, endMs };
+  }
   // A request served fully from cache creates no cache entry and reports no
   // TTL, but it still refreshes the cache. Treat it as unknown and skip.
   const expiresAt = usages[0]?.promptCacheExpiresAt;

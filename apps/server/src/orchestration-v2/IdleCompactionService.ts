@@ -17,14 +17,15 @@ import * as Stream from "effect/Stream";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { idleCompactionWindow } from "./IdleCompaction.ts";
+import { idleCompactionWindow, isIdleCompactionDriver } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 /**
- * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
- * away when its scheduled task fires again after expiry (Codex's cache never expires). Timers
- * live in memory, so a restart skips compactions still waiting.
+ * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or to an idle
+ * Codex thread after a short idle grace period once its context grows past the compaction floor
+ * (or right away when a scheduled task fires again after the window). Timers live in memory, so a
+ * restart skips compactions still waiting.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -64,12 +65,12 @@ export const make = Effect.gen(function* () {
       while (true) {
         const current = yield* settings.getSettings;
         const thread = yield* projections.getThread(threadId);
-        const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
-          ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
-          : thread.providerInstanceId === "claudeAgent";
+        const driver = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
+          ? current.providerInstances[thread.providerInstanceId]?.driver
+          : thread.providerInstanceId;
         const mode = resolveIdleCompaction(current, thread.providerInstanceId);
         if (
-          !claudeInstance ||
+          !isIdleCompactionDriver(driver) ||
           mode === "off" ||
           !resolveProjectProviderInstanceEnabled(
             current,
