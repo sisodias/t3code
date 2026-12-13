@@ -88,7 +88,7 @@ const harness = (input: {
         holdTexts: [PARENT_TEXT],
       }),
     ]),
-    { runEffectWorker: true, serverSettings: { limitFallbackModelSelection: input.fallback } },
+    { runEffectWorker: true, settings: { limitFallbackModelSelection: input.fallback } },
   );
 
 /** Waits until `threadId` has `expectedRuns` ended runs, then leaves time for a stray fallback. */
