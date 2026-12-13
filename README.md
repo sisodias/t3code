@@ -6,28 +6,28 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 
 | Patch | Branch | Base | Upstream |
 | --- | --- | --- | --- |
-| no-queue: messages join the running turn | `siso/no-queue` | nightly | draft in `upstream-pr/no-queue.md` |
 | updates: T3's update offer starts a SISO rebuild | `siso/updates` | nightly | SISO-only, never upstream |
 | glibc-ceiling: a build made on this laptop may use its own glibc | `siso/linux-glibc-ceiling` | nightly | draft in `upstream-pr/linux-glibc-ceiling.md` |
-| video-backgrounds | `feat/theme-video-backgrounds` (#1) | nightly | draft is the body of #1 |
-| background-page | `feat/theme-background-page` (#2) | video-backgrounds | draft is the body of #2 |
-| fleet: a Fleet button lists every machine's agents | `siso/fleet` (#6) | nightly | draft is the body of #6 |
-| fleet-doing: fleet rows say what each agent is doing | `siso/fleet-doing` (#7) | fleet | draft is the body of #7 |
-| Subscription billing dates in Usage | `siso/usage-billing-dates` | nightly | [upstream idea](https://github.com/pingdotgg/t3code/discussions/43760), [fork PR](https://github.com/sisodias/t3code/pull/8) |
 | safeguard-fallback: a turn Claude's safeguards refuse is sent again once on `safeguardFallbackModelSelection` | `siso/safeguard-fallback` | nightly | SISO-only for now |
 | limit-fallback: a turn that hits its seat's usage limit, in any thread or delegated child, is sent again once on `limitFallbackModelSelection` ([fork PR](https://github.com/sisodias/t3code/pull/13)) | `siso/limit-fallback` | safeguard-fallback | SISO-only for now |
-| agent-info: an Info button shows the card each agent writes about itself ([fork PR](https://github.com/sisodias/t3code/pull/15)) | `siso/agent-info` | nightly | SISO-only for now |
-| compact-composer-mic: dictation starts from the collapsed phone composer | `siso/compact-composer-mic` | nightly | SISO-only for now |
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
 
-Dropped patches. Their branches stay on the fork for reference:
+The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling) or keeps agents running (fallbacks, quota check, thread-move) and upstream has nothing like it. UI changes go upstream or not at all.
+
+Dropped patches. Their branches stay on the fork; to bring one back, add its entry to `stack.json` again:
 
 | Patch | Branch | Dropped | Why |
 | --- | --- | --- | --- |
 | one-list: the sidebar lists linked machines' open chats | `siso/one-list` | 9 Dec 2026, v0.1.16-nightly.20261209.5954 | Upstream covers it. Since #49797 every machine on the T3 Connect account connects automatically, and the sidebar lists every connected machine's threads on web, desktop and mobile (`docs/user/thread-sidebar.md`). #51000 also groups related threads across machines. A machine on another account appears once it is added under Settings → Environments. The Fleet button still lists peer-linked machines' agents. |
 | folder-thread-groups: render thread groups inside boring-sidebar project folders | `siso/folder-thread-groups` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Stock T3's normal sidebar (Boring sidebar off) gives collapsible cross-project/cross-machine Thread Groups with full drag-and-drop and the Working section; Boring sidebar disabled drag-and-drop and added project-folder clutter. |
 | machine-folder: collect a machine's threads in a pinned server folder + header Move thread | `siso/machine-folder` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Replaced by stock T3 cross-machine Thread Groups (SISO, HALO, Eric, Personal) with Boring sidebar off, and stock T3 thread handoff. |
+| no-queue: messages join the running turn | `siso/no-queue` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Upstream covers it: Settings → follow-up behaviour **Steer** sends a message into the running turn (`followUpBehavior: "steer"`). |
+| video-backgrounds (+ background-page) | `feat/theme-video-backgrounds` (#1) | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Shaan, 13 Dec: "minimal stuff on top of T3 so we actually get all of its benefits". Cosmetic, 1.4k lines across 18 files. |
+| usage-billing-dates | `siso/usage-billing-dates-v2` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. Cosmetic, and it stopped the 13 Dec build by conflicting with the other patches in `apps/server/src/cli/thread.ts`. |
+| compact-composer-mic | `siso/compact-composer-mic` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. UI only. |
+| agent-info | `siso/agent-info-v2` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Same trim. UI card; no agent instructions depend on it. |
+| fleet, fleet-doing | `siso/fleet`, `siso/fleet-doing` | before 13 Dec 2026 | Not in `stack.json`; upstream's sidebar lists every connected machine's threads. |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
