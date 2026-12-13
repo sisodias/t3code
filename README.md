@@ -40,7 +40,7 @@ Dropped patches. Their branches stay on the fork for reference:
 
 ### Automatic thread groups
 
-The optional Linux user service files new, ungrouped threads in selected projects. HALO projects share one group. Within the selected SISO projects, a title mentioning HALO, Agent Kit, SISO Agency or Bedrock can refine the project default. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
+The optional Linux user service files new, ungrouped threads in selected projects into your configured T3 thread groups (such as `SISO`, `HALO`, `Eric`, and `Personal`). Within SISO workspaces, a title mentioning HALO files to `HALO`. T3 keeps control of existing groups, delegated children, forks, workflows and manual moves.
 
 The service reads new rows from the local T3 projection every five seconds. It waits eight seconds for a title, or up to 75 seconds for a placeholder. Only the T3 CLI client writes group membership. The checkpoint stores a row number and pending IDs, plus the group keys for settled threads when flat history is enabled. No model calls or T3 restart are needed.
 
@@ -53,8 +53,8 @@ Install the two scripts from `bin/t3-auto-groups` and `bin/t3-group-client.mjs` 
 | `database` | Absolute path to that instance’s `userdata/statev2.sqlite` |
 | `start` | Earliest eligible creation time in UTC ISO format with milliseconds and a trailing Z |
 | `projects` | Object mapping each allowed T3 project ID to its default group key |
-| `groups` | Map each of `general`, `bedrock`, `kit` and `halo` to the existing T3 group’s `id` and `name` |
-| `sidebarOrder` | Optional list of all four group keys in pin order, such as `["general", "bedrock", "kit", "halo"]` |
+| `groups` | Map each group key (e.g. `siso`, `halo`, `eric`, `personal`) to the T3 group’s `id` and `name` |
+| `sidebarOrder` | Optional list of every group key in pin order, such as `["siso", "halo", "eric", "personal"]` |
 
 With `sidebarOrder`, the service keeps one flat Settled list for those groups. It records each thread’s group before removing the membership, leaving the settlement time unchanged. A reopened thread returns to its previous group unless it already has a new one. Keep the local checkpoint between updates. Removing the option stops future repairs and leaves already flattened threads ungrouped.
 

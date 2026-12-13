@@ -16,21 +16,14 @@ TABLE = "orchestration_v2_projection_threads"
 POLL_SECONDS = 5
 SETTLE_SECONDS = 8
 TITLE_WAIT = 75
-GROUP_KEYS = {"general", "bedrock", "kit", "halo"}
-
-
-def destination(project, title):
-    """HALO owns its projects. Topic names refine the general SISO workspaces."""
-    if project not in GROUP_KEYS:
+def destination(project, title, groups):
+    """Each project maps to its configured group; HALO titles in SISO workspaces file to HALO."""
+    if project not in groups:
         return None
-    if project == "halo" or re.search(r"\bhalo(?:[ -]?(?:streaming|agency|platform))?\b", title, re.I):
+    if project == "siso" and "halo" in groups and re.search(
+        r"\bhalo(?:[ -]?(?:streaming|agency|platform))?\b", title, re.I
+    ):
         return "halo"
-    if re.search(r"\bagent[ _-]*kit\b", title, re.I):
-        return "kit"
-    if re.search(r"\bsiso[ _-]+agency\b", title, re.I):
-        return "general"
-    if re.search(r"\bbedrock\b", title, re.I):
-        return "bedrock"
     return project
 
 
@@ -77,7 +70,7 @@ def inspect_threads(db, config, state, now):
         }
         if age < (TITLE_WAIT if generic else SETTLE_SECONDS):
             continue
-        target = destination(projects[project], title or "")
+        target = destination(projects[project], title or "", config["groups"])
         if target:
             ready.append({"threadId": thread_id, "projectId": project, "group": config["groups"][target]})
         else:
@@ -123,11 +116,15 @@ def sidebar_jobs(db, config, state):
                 parked[tid] = key
                 jobs.append({**job, "action": "flatten", "group": groups[key]})
             elif tid in previous:
-                parked[tid] = previous[tid]
+                prev_key = previous[tid] if previous[tid] in groups else config["projects"].get(project)
+                if prev_key in groups:
+                    parked[tid] = prev_key
         elif key is None and tid in previous:
-            parked[tid] = previous[tid]
-            if not snoozed:
-                jobs.append({**job, "action": "restore", "group": groups[previous[tid]]})
+            prev_key = previous[tid] if previous[tid] in groups else config["projects"].get(project)
+            if prev_key in groups:
+                parked[tid] = prev_key
+                if not snoozed:
+                    jobs.append({**job, "action": "restore", "group": groups[prev_key]})
         elif key and not snoozed:
             active[key].append((pin is not None, sort_key, {**job, "group": groups[key]}))
 
@@ -198,10 +195,11 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     config = json.loads(args.config.read_text())
-    if set(config["groups"]) != GROUP_KEYS or not set(config["projects"].values()) <= GROUP_KEYS:
+    groups = config.get("groups")
+    if not isinstance(groups, dict) or not groups or not set(config["projects"].values()) <= set(groups):
         parser.error("invalid group mapping")
     order = config.get("sidebarOrder")
-    if order is not None and (len(order) != len(GROUP_KEYS) or set(order) != GROUP_KEYS):
+    if order is not None and (len(order) != len(groups) or set(order) != set(groups)):
         parser.error("sidebarOrder must contain every group exactly once")
     delay = POLL_SECONDS
     while True:

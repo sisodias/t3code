@@ -23,8 +23,8 @@ class Grouping(unittest.TestCase):
         self.cfg = {
             "database": str(root / "db.sqlite"),
             "start": START,
-            "projects": {"s": "general", "b": "bedrock", "h": "halo"},
-            "groups": {k: {"id": k, "name": k} for k in ("general", "bedrock", "kit", "halo")},
+            "projects": {"s": "siso", "h": "halo", "e": "eric", "p": "personal"},
+            "groups": {k: {"id": k, "name": k} for k in ("siso", "halo", "eric", "personal")},
         }
         self.db = sqlite3.connect(self.cfg["database"])
         self.addCleanup(self.db.close)
@@ -50,33 +50,41 @@ class Grouping(unittest.TestCase):
         return step(self.cfg, self.path, NOW + seconds, write)
 
     def use_flat_history(self):
-        self.cfg["sidebarOrder"] = ["general", "bedrock", "kit", "halo"]
+        self.cfg["sidebarOrder"] = ["siso", "halo", "eric", "personal"]
 
     def sidebar(self, **state):
         return tool["sidebar_jobs"](self.db, self.cfg, state)
 
     def test_settle_is_flat_and_reopen_restores_exact_group_after_restart(self):
         self.use_flat_history()
-        self.add("old", "s", title="Ambiguous", created="2026-01-01T00:00:00Z",
-                 group={"id": "bedrock"}, settledOverride="settled")
+        self.add("old", "e", title="Ambiguous", created="2026-01-01T00:00:00Z",
+                 group={"id": "eric"}, settledOverride="settled")
         submit = Mock(return_value=["old"])
         step(self.cfg, self.path, NOW, submit)
         self.assertEqual(submit.call_args.args[1][0]["action"], "flatten")
         self.change("old", "payload_json", '{"settledOverride":"settled"}')
         self.assertEqual(self.scan(), 0)
-        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "bedrock"})
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "eric"})
         self.change("old", "payload_json", '{"settledOverride":"active"}')
         self.scan()
-        self.assertEqual(self.writes, [("old", "bedrock")])
+        self.assertEqual(self.writes, [("old", "eric")])
         self.assertEqual(self.scan(40), 0)
         self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {})
 
+    def test_retired_settled_group_key_falls_back_to_project_group(self):
+        self.use_flat_history()
+        self.add("legacy", "s", title="Bedrock work", created="2026-01-01T00:00:00Z")
+        parked, jobs = self.sidebar(settledGroups={"legacy": "bedrock"})
+        self.assertEqual(parked, {"legacy": "siso"})
+        self.assertEqual([(j["action"], j["threadId"], j["group"]["id"]) for j in jobs],
+                         [("restore", "legacy", "siso")])
+
     def test_ungroup_retry_and_manual_move_are_safe(self):
         self.use_flat_history()
-        self.add("old", group={"id": "kit"}, settledOverride="settled")
+        self.add("old", group={"id": "personal"}, settledOverride="settled")
         with self.assertRaises(OSError):
             step(self.cfg, self.path, NOW, Mock(side_effect=OSError))
-        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "kit"})
+        self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {"old": "personal"})
         self.change("old", "payload_json", '{"group":{"id":"private"}}')
         self.assertEqual(self.scan(), 0)
         self.assertEqual(json.loads(self.path.read_text())["settledGroups"], {})
@@ -95,51 +103,52 @@ class Grouping(unittest.TestCase):
 
     def test_repair_only_missing_pin_and_preceding_groups(self):
         self.use_flat_history()
-        self.add("general", group={"id": "general"}, pinnedAt=START, pinOrderKey="a")
-        self.add("lost", group={"id": "bedrock"}, settledOverride="settled")
-        self.add("remaining", group={"id": "bedrock"})
-        self.add("kit", group={"id": "kit"}, pinnedAt=START, pinOrderKey="c")
-        self.add("halo", group={"id": "halo"}, pinnedAt=START, pinOrderKey="d")
+        self.add("siso", group={"id": "siso"}, pinnedAt=START, pinOrderKey="a")
+        self.add("lost", group={"id": "halo"}, settledOverride="settled")
+        self.add("remaining", group={"id": "halo"})
+        self.add("eric", group={"id": "eric"}, pinnedAt=START, pinOrderKey="c")
+        self.add("personal", group={"id": "personal"}, pinnedAt=START, pinOrderKey="d")
         parked, jobs = self.sidebar()
-        self.assertEqual(parked, {"lost": "bedrock"})
+        self.assertEqual(parked, {"lost": "halo"})
         self.assertEqual([(j["action"], j["threadId"]) for j in jobs],
-                         [("flatten", "lost"), ("pin", "remaining"), ("raise", "general")])
-        self.change("remaining", "payload_json", '{"group":{"id":"bedrock"},"pinnedAt":"now"}')
+                         [("flatten", "lost"), ("pin", "remaining"), ("raise", "siso")])
+        self.change("remaining", "payload_json", '{"group":{"id":"halo"},"pinnedAt":"now"}')
         self.change("lost", "payload_json", '{"settledOverride":"settled"}')
         self.assertEqual(self.sidebar(settledGroups=parked), (parked, []))
 
     def test_last_member_settles_without_resurrecting_empty_heading(self):
         self.use_flat_history()
-        self.add("last", group={"id": "general"}, settledOverride="settled")
-        self.add("kit", group={"id": "kit"}, pinnedAt=START)
+        self.add("last", group={"id": "siso"}, settledOverride="settled")
+        self.add("eric", group={"id": "eric"}, pinnedAt=START)
         parked, jobs = self.sidebar()
-        self.assertEqual(parked, {"last": "general"})
+        self.assertEqual(parked, {"last": "siso"})
         self.assertEqual([j["action"] for j in jobs], ["flatten"])
 
     def test_user_drag_is_respected_when_all_have_pins(self):
         self.use_flat_history()
-        self.add("general", group={"id": "general"}, pinnedAt=START, pinOrderKey="b")
-        self.add("kit", group={"id": "kit"}, pinnedAt=START, pinOrderKey="a")
+        self.add("siso", group={"id": "siso"}, pinnedAt=START, pinOrderKey="b")
+        self.add("eric", group={"id": "eric"}, pinnedAt=START, pinOrderKey="a")
         self.assertEqual(self.sidebar(), ({}, []))
 
     def test_project_and_topic_rules(self):
+        groups = self.cfg["groups"]
         for title in ["HALO Agency", "halo platform", "HALO Streaming", "HALO", "Halo v3"]:
-            self.assertEqual(destination("general", title), "halo")
-        for title in ["Agent Kit", "agent-kit", "AgentKit", "Bedrock agent_kit"]:
-            self.assertEqual(destination("bedrock", title), "kit")
-        self.assertEqual(destination("general", "bedrock release"), "bedrock")
-        self.assertEqual(destination("halo", "Bedrock integration"), "halo")
-        self.assertEqual(destination("general", "SISO Agency"), "general")
-        self.assertEqual(destination("bedrock", "SISO Agency"), "general")
-        self.assertEqual(destination("general", "Agent kitchen"), "general")
-        self.assertIsNone(destination(None, "HALO"))
+            self.assertEqual(destination("siso", title, groups), "halo")
+        for title in ["Agent Kit", "bedrock release", "SISO R&D · Astra", "SISO Agency"]:
+            self.assertEqual(destination("siso", title, groups), "siso")
+        self.assertEqual(destination("halo", "Bedrock integration", groups), "halo")
+        self.assertEqual(destination("eric", "Explain Bedrock Direction to Eric", groups), "eric")
+        self.assertEqual(destination("eric", "Compare HALO setup", groups), "eric")
+        self.assertEqual(destination("personal", "Home boiler", groups), "personal")
+        self.assertIsNone(destination(None, "HALO", groups))
 
     def test_web_mobile_and_agent(self):
-        self.add("web")
-        self.add("mobile", "b", creationSource="mobile")
+        self.add("web", "s")
+        self.add("mobile", "e", creationSource="mobile")
         self.add("mcp", "h", createdBy="agent", creationSource="mcp")
+        self.add("home", "p")
         self.scan()
-        self.assertEqual(self.writes, [("web", "general"), ("mobile", "bedrock"), ("mcp", "halo")])
+        self.assertEqual(self.writes, [("web", "siso"), ("mobile", "eric"), ("mcp", "halo"), ("home", "personal")])
         self.assertEqual(self.db.execute(f"SELECT count(*) FROM {TABLE} WHERE payload_json LIKE '%group%'").fetchone()[0], 0)
 
     def test_exclusions(self):
@@ -162,10 +171,10 @@ class Grouping(unittest.TestCase):
         self.add("normal", title="A project")
         self.assertEqual(self.scan(1), 0)
         self.assertEqual(self.scan(12), 1)
-        self.change("draft", "title", "Agent Kit")
+        self.change("draft", "title", "HALO Agency")
         self.assertEqual(self.scan(19), 1)
         self.assertEqual(self.scan(30), 0)
-        self.assertEqual(self.writes, [("normal", "general"), ("draft", "kit")])
+        self.assertEqual(self.writes, [("normal", "siso"), ("draft", "halo")])
 
     def test_explicit_group_wins_and_ungroup_sticks(self):
         self.add("a")
@@ -177,12 +186,12 @@ class Grouping(unittest.TestCase):
         self.assertFalse(self.writes)
 
     def test_same_title_different_thread_and_renames(self):
-        self.add("first", title="AgentKit")
+        self.add("first", title="HALO v3")
         self.scan()
-        self.change("first", "title", "HALO")
-        self.add("second", title="AgentKit")
+        self.change("first", "title", "SISO")
+        self.add("second", title="HALO v3")
         self.scan()
-        self.assertEqual(self.writes, [("first", "kit"), ("second", "kit")])
+        self.assertEqual(self.writes, [("first", "halo"), ("second", "halo")])
 
     def test_retry_only_pending_items_after_partial_failure(self):
         self.add("first")
@@ -190,11 +199,11 @@ class Grouping(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             step(self.cfg, self.path, NOW + 10, Mock(return_value=["first"]))
         self.scan()
-        self.assertEqual(self.writes, [("second", "general")])
+        self.assertEqual(self.writes, [("second", "siso")])
 
     def test_no_live_server_or_lost_reply(self):
         self.add("first", title="Untitled")
         with self.assertRaises(OSError):
             step(self.cfg, self.path, NOW + 90, Mock(side_effect=OSError))
         self.scan(100)
-        self.assertEqual(self.writes, [("first", "general")])
+        self.assertEqual(self.writes, [("first", "siso")])
