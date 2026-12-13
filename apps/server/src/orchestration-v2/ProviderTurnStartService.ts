@@ -50,6 +50,8 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as RoomStore from "../room/RoomStore.ts";
+import { augmentNativeTurnWithRoomContext } from "../room/RoomTurnContext.ts";
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
@@ -479,6 +481,7 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const roomStore = Option.getOrUndefined(yield* Effect.serviceOption(RoomStore.RoomStore));
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
@@ -1764,10 +1767,20 @@ export const layer: Layer.Layer<
         supportsReceipts: session.supportsRestartSteerReceipts?.() === true,
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
-      const userText =
+      const baseUserText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
           ? promptText
           : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
+      const userText =
+        roomStore === undefined || slashCommand || goalCommand || isProviderCommand(providerMessage)
+          ? baseUserText
+          : yield* augmentNativeTurnWithRoomContext({
+              roomStore,
+              projectionStore,
+              threadId: projection.thread.id,
+              userText: baseUserText,
+              createdBy: providerMessage.createdBy,
+            }).pipe(Effect.orElseSucceed(() => baseUserText));
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,

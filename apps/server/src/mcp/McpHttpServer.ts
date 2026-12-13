@@ -123,6 +123,9 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { RoomToolkit } from "./toolkits/room/tools.ts";
+import * as RoomHandlers from "./toolkits/room/handlers.ts";
+import * as RoomStore from "../room/RoomStore.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -345,6 +348,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
+  const roomStore = yield* Effect.serviceOption(RoomStore.RoomStore);
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with
   // `notifications/events/terminated`, which cutting the body here would lose.
@@ -435,12 +439,19 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
             Effect.map(Option.getOrUndefined),
           );
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
+    const roomMembership =
+      limited.thread !== undefined && Option.isSome(roomStore)
+        ? yield* roomStore.value
+            .findRoomByMemberThread(limited.thread.threadId)
+            .pipe(Effect.orElseSucceed(() => null))
+        : null;
     return {
       ...limited,
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
       workflows,
       threadGroups,
+      ...(roomMembership === null ? {} : { roomId: roomMembership.room.id }),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1577,6 +1588,8 @@ const layerWorkflowToolkit = toolkitRegistration(WorkflowToolkit, WorkflowHandle
 
 export const layerMessageToolkit = toolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
+export const layerRoomToolkit = toolkitRegistration(RoomToolkit, RoomHandlers.layer);
+
 const layerWorktreeToolkitRegistration = toolkitRegistration(
   WorktreeToolkit,
   WorktreeHandlers.layer,
@@ -1683,6 +1696,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerRoomToolkit,
 );
 
 const enabledWhenFallbackClient = {
