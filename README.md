@@ -20,21 +20,14 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | compact-composer-mic: dictation starts from the collapsed phone composer | `siso/compact-composer-mic` | nightly | SISO-only for now |
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
-| machine-folder groups open threads by host and adds Move thread to the header | `siso/machine-folder` | folder-thread-groups | SISO only |
-
-### Work on another machine
-
-In **Settings → Labs**, turn on **Boring sidebar (group by project)**. Pin one project on the destination and choose the **Server** icon. Use a project whose checkouts belong to one machine. Under **All projects**, that folder collects its machine’s open threads. Live children and running pinned threads also have shortcuts there. The **+** starts a draft in the marked project. Changing the icon or unpinning restores normal folders. Each thread keeps its own project and files.
-
-Choose **Move thread** in the header, pick a linked machine and confirm when the current turn and its agents have finished. An agent can propose its own move with `t3_thread_handoff`. For a return trip, link the machines in both directions. Use a Git checkout with a commit on each host. Choose the corresponding project if T3 asks. General workspace folders outside Git can first use **Move to project…** while idle. That step changes where future turns run and leaves existing files behind.
-
-T3 carries recent conversation text and eligible Git changes into the continuation. **Open original** on the move divider opens the previous machine’s read-only history. For several moves, follow each divider back. Keep every source environment and its T3 data available, including a persistent T3 home on any container. Ignored files, local provider logins and running processes stay on the original host.
 
 Dropped patches. Their branches stay on the fork for reference:
 
 | Patch | Branch | Dropped | Why |
 | --- | --- | --- | --- |
 | one-list: the sidebar lists linked machines' open chats | `siso/one-list` | 9 Dec 2026, v0.1.16-nightly.20261209.5954 | Upstream covers it. Since #49797 every machine on the T3 Connect account connects automatically, and the sidebar lists every connected machine's threads on web, desktop and mobile (`docs/user/thread-sidebar.md`). #51000 also groups related threads across machines. A machine on another account appears once it is added under Settings → Environments. The Fleet button still lists peer-linked machines' agents. |
+| folder-thread-groups: render thread groups inside boring-sidebar project folders | `siso/folder-thread-groups` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Stock T3's normal sidebar (Boring sidebar off) gives collapsible cross-project/cross-machine Thread Groups with full drag-and-drop and the Working section; Boring sidebar disabled drag-and-drop and added project-folder clutter. |
+| machine-folder: collect a machine's threads in a pinned server folder + header Move thread | `siso/machine-folder` | 13 Dec 2026, v0.1.17-nightly.20261212.6133 | Replaced by stock T3 cross-machine Thread Groups (SISO, HALO, Eric, Personal) with Boring sidebar off, and stock T3 thread handoff. |
 
 `stack.json` gives the order, each patch's tests, and the checks run on the combined build.
 
