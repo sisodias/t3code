@@ -231,6 +231,26 @@
           ]
         }
       ]
+    },
+    {
+      "name": "codex-archived-sessions",
+      "branch": "siso/codex-archived-sessions",
+      "base": "upstream",
+      "why": "Codex moves completed rollouts from sessions/ into archived_sessions/. Scanning archived_sessions/ alongside sessions/ (deduplicated via sharedSessionsAcrossFiles) prevents sessions archived between usage scans from being dropped from T3 Usage and token-lifetime ([fork PR](https://github.com/sisodias/t3code/pull/28)).",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/provider/Drivers/codexUsage.test.ts",
+            "src/usage/UsageService.test.ts",
+            "src/usage/usageAggregation.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
