@@ -15,6 +15,7 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | spawn-quota-check: an agent is not started on a plan whose quota is spent | `siso/spawn-quota-check` | nightly | SISO-only |
 | thread-move: agents move a thread to another project with `t3_thread_move` | `siso/thread-move` | nightly | SISO-only for now |
 | rooms: agent-first Glass-Wall Rooms (`t3_room_manage`, passive live `@lead` shadow on native turns, minimal native `Turn into room` / `Room` header menu opening native `SideThreadPane` tabs) ([fork PR](https://github.com/sisodias/t3code/pull/25)) | `siso/rooms-mvp` | nightly | pitched on [Discussion #28959](https://github.com/pingdotgg/t3code/discussions/28959#discussioncomment-20371821) |
+| codex-archived-sessions: scan Codex `archived_sessions/` alongside `sessions/` so rollouts archived between scans stay in T3 Usage and `token-lifetime` ([fork PR](https://github.com/sisodias/t3code/pull/28)) | `siso/codex-archived-sessions` | nightly | SISO-only for now |
 
 The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling) or keeps agents running (fallbacks, quota check, thread-move) and upstream has nothing like it. UI changes go upstream or not at all.
 
