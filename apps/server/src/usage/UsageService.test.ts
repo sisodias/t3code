@@ -3094,4 +3094,69 @@ describe("UsageService", () => {
         );
       }),
   );
+
+  it.effect("reads Codex archived_sessions and deduplicates rollouts moved out of sessions", () =>
+    Effect.gen(function* () {
+      const { home, settings } = yield* setup;
+      const sessions = NodePath.join(home, "codex", "sessions");
+      const archived = NodePath.join(home, "codex", "archived_sessions");
+      const turnLine = (outputTokens: number, timestamp: string) =>
+        encodeUnknownJsonString({
+          type: "event_msg",
+          timestamp,
+          payload: {
+            type: "token_count",
+            info: {
+              last_token_usage: { input_tokens: 10, output_tokens: outputTokens },
+            },
+          },
+        });
+      const header = (id: string) => [
+        encodeUnknownJsonString({ type: "session_meta", payload: { id } }),
+        encodeUnknownJsonString({ type: "turn_context", payload: { model: "gpt-5.6-sol" } }),
+      ];
+
+      yield* Effect.promise(async () => {
+        await NodeFSP.mkdir(sessions, { recursive: true });
+        await NodeFSP.mkdir(archived, { recursive: true });
+        // Session archived before the first scan must still be counted.
+        await NodeFSP.writeFile(
+          NodePath.join(archived, "already-archived.jsonl"),
+          [...header("codex-already-archived"), turnLine(19, "2026-08-01T09:00:00Z")].join("\n") +
+            "\n",
+        );
+        // Session scanned in sessions first, then appended and archived before the next scan.
+        await NodeFSP.writeFile(
+          NodePath.join(sessions, "moving.jsonl"),
+          [...header("codex-moving"), turnLine(11, "2026-08-01T10:00:00Z")].join("\n") + "\n",
+        );
+      });
+
+      yield* Effect.gen(function* () {
+        const service = yield* UsageService.make;
+        const first = yield* service.readSummary(WINDOW);
+        assert.strictEqual(totalOutputTokens(first), 30);
+
+        yield* Effect.promise(async () => {
+          await NodeFSP.appendFile(
+            NodePath.join(sessions, "moving.jsonl"),
+            turnLine(13, "2026-08-01T10:05:00Z") + "\n",
+          );
+          await NodeFSP.rename(
+            NodePath.join(sessions, "moving.jsonl"),
+            NodePath.join(archived, "moving.jsonl"),
+          );
+        });
+
+        const afterMove = yield* service.readSummary(WINDOW);
+        // Original 11 tokens are deduplicated across sessions/ (cached) and archived_sessions/; only the new 13 are added.
+        assert.strictEqual(totalOutputTokens(afterMove), 43);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          layerService({ prefix: "usage-service-codex-archived-test", home, settings }),
+        ),
+      );
+    }),
+  );
 });
