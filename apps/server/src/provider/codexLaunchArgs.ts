@@ -75,6 +75,7 @@ const filterLaunchArgs = (launchArgs: string | undefined, allowed: LaunchArgFilt
 
 const MCP_LIST_DISABLED_FEATURES = new Set(["apps", "connectors", "plugins"]);
 const EXEC_DISABLED_FEATURES = new Set([...MCP_LIST_DISABLED_FEATURES, "hooks", "codex_hooks"]);
+const PROBE_DISABLED_FEATURES = new Set(["plugins"]);
 
 // Codex can apply explicit --enable flags after trailing -c overrides.
 const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<string>) =>
@@ -83,6 +84,22 @@ const omitFeatureEnables = (args: ReadonlyArray<string>, features: ReadonlySet<s
     if (arg === "--enable") return !features.has(args[index + 1] ?? "");
     return !(args[index - 1] === "--enable" && features.has(arg));
   });
+
+/**
+ * App-server launch args for short-lived metadata, auth, skills, and rate-limit probes.
+ * Disables Codex plugin marketplace sync so periodic probes never clone openai/plugins.git (~24 MB).
+ */
+export const codexAppServerProbeArgs = (
+  launchArgs?: string,
+  strictConfigVersion?: string | null,
+) => [
+  ...omitFeatureEnables(
+    codexAppServerArgs(launchArgs, strictConfigVersion),
+    PROBE_DISABLED_FEATURES,
+  ),
+  "-c",
+  "features.plugins=false",
+];
 
 export const codexExecLaunchArgs = (launchArgs?: string) =>
   omitFeatureEnables(filterLaunchArgs(launchArgs, EXEC_FILTER), EXEC_DISABLED_FEATURES);
