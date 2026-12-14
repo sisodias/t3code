@@ -37,6 +37,7 @@ import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   codexAppServerArgs,
+  codexAppServerProbeArgs,
   codexUsesStrictConfig,
   resolveCodexLaunchArgs,
 } from "./codexLaunchArgs.ts";
@@ -652,7 +653,7 @@ export const withCodexAppServerClient = Effect.fn("withCodexAppServerClient")(fu
   const environment = yield* codexProcessEnvironment(input);
   const spawnCommand = yield* resolveSpawnCommand(
     input.binaryPath,
-    yield* resolveCodexAppServerArgs(input),
+    yield* resolveCodexAppServerProbeArgs(input),
     { env: environment, extendEnv: true },
   );
   const child = yield* spawner
@@ -884,6 +885,21 @@ export const resolveCodexAppServerArgs = Effect.fn("resolveCodexAppServerArgs")(
     : undefined;
   return codexAppServerArgs(input.launchArgs, version);
 });
+
+export const resolveCodexAppServerProbeArgs = Effect.fn("resolveCodexAppServerProbeArgs")(
+  function* (input: {
+    readonly binaryPath: string;
+    readonly homePath?: string | undefined;
+    readonly launchArgs?: string | undefined;
+    readonly cwd: string;
+    readonly environment?: NodeJS.ProcessEnv | undefined;
+  }) {
+    const version = codexUsesStrictConfig(input.launchArgs)
+      ? yield* probeCodexCliVersion(input)
+      : undefined;
+    return codexAppServerProbeArgs(input.launchArgs, version);
+  },
+);
 
 export const probeCodexSkillsForCwd = Effect.fn("probeCodexSkillsForCwd")(function* (input: {
   readonly binaryPath: string;
