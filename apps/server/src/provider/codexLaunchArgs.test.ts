@@ -6,6 +6,7 @@ import { describe, it } from "vite-plus/test";
 
 import {
   codexAppServerArgs,
+  codexAppServerProbeArgs,
   codexExecLaunchArgs,
   resolveCodexLaunchArgs,
 } from "./codexLaunchArgs.ts";
@@ -58,6 +59,23 @@ describe("codexAppServerArgs", () => {
       "thread_unload_delay_secs=0",
       ...row.expected,
     ]);
+  });
+});
+
+describe("codexAppServerProbeArgs", () => {
+  it("disables plugin marketplace sync and strips --enable plugins for metadata probes", () => {
+    NodeAssert.deepStrictEqual(
+      codexAppServerProbeArgs("--enable plugins --enable=plugins -c foo=bar"),
+      [
+        "app-server",
+        "-c",
+        "thread_unload_delay_secs=0",
+        "-c",
+        "foo=bar",
+        "-c",
+        "features.plugins=false",
+      ],
+    );
   });
 });
 
