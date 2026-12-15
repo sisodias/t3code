@@ -1,3 +1,4 @@
+import { maintainSettledArchive } from "./settledArchive.ts";
 import type { ThreadId } from "@t3tools/contracts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
@@ -24,6 +25,11 @@ export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMai
 ) {}
 
 export interface ProjectionMaintenanceV2Shape {
+  readonly maintainSettled: (
+    mode: "archive" | "restore",
+    days?: number,
+    betweenPages?: Effect.Effect<void>,
+  ) => Effect.Effect<number, ProjectionMaintenanceError>;
   /**
    * Deletes events the projections already cover once they are older than the retained history,
    * then purges any deleted thread that still holds conversation content.
@@ -615,6 +621,19 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       ),
     );
 
-    return ProjectionMaintenanceV2.of({ pruneEventStore, purgeDeletedThread });
+    return ProjectionMaintenanceV2.of({
+      pruneEventStore,
+      purgeDeletedThread,
+      maintainSettled: Effect.fn("ProjectionMaintenanceV2.maintainSettled")(
+        (mode, days, betweenPages) =>
+          maintainSettledArchive(mode, days, betweenPages).pipe(
+            Effect.provideService(SqlClient.SqlClient, sql),
+            Effect.mapError(
+              (cause) =>
+                new ProjectionMaintenanceError({ operation: "maintain settled archive", cause }),
+            ),
+          ),
+      ),
+    });
   }),
 );

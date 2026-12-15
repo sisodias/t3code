@@ -1461,7 +1461,14 @@ export const ServerSettings = Schema.Struct({
   ),
   worktreeCleanup: WorktreeCleanup.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   storageCleanup: StorageCleanupSettings.pipe(
-    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(StorageCleanupSettings)({}))),
+    Schema.withDecodingDefault(
+      Effect.succeed(
+        Schema.decodeSync(StorageCleanupSettings)({
+          worktreeKeepWhen: "any-local-files",
+          worktreeSettledAfterDays: 3,
+        }),
+      ),
+    ),
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),

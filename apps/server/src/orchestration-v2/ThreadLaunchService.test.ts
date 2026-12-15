@@ -1,3 +1,4 @@
+import { LaunchAdmission } from "../process/launchAdmission.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -820,4 +821,23 @@ it.live("leaves delegated tasks out of the top-level project list", () =>
       );
     }).pipe(Effect.provide(fixture.layer));
   }),
+);
+
+it.live("a host hold defers agents while the operator can open a recovery thread", () =>
+  withGitRepo("launch-hold-", ({ repo }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const input = launchInput({ command: "command:launch:hold" });
+      assert.isTrue(
+        yield* Effect.isFailure(
+          launches.launch({ ...input, createdBy: "agent", creationSource: "mcp" }),
+        ),
+      );
+      const opened = yield* launches.launch(input);
+      assert.isFalse(opened.resumed);
+    }).pipe(
+      Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer),
+      Effect.provideService(LaunchAdmission, Effect.succeed(false)),
+    ),
+  ),
 );

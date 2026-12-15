@@ -1,3 +1,4 @@
+import { LaunchAdmission, deferredMessage } from "../process/launchAdmission.ts";
 import {
   CommandId,
   MessageId,
@@ -531,6 +532,7 @@ export const layer = Layer.effect(
     const digest = yield* Digest.Digest;
     const mac = yield* Mac.Mac;
     const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+    const admit = yield* LaunchAdmission;
     const threadManagement = yield* ThreadManagementService.ThreadManagementService;
     const serviceScope = yield* Effect.scope;
     const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -1230,6 +1232,11 @@ export const layer = Layer.effect(
             (slot !== undefined &&
               DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)))
         ) {
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
+        // Keep the due slot, including one-shot tasks, for the scheduler's next pass.
+        if (trigger !== "manual" && !(yield* admit)) {
+          if (trigger === "webhook") return yield* taskError(deferredMessage, { taskId: task.id });
           return { task: active, threadId: null, dispatchFailed: false };
         }
         // A thread that stays busy would otherwise collect one copy of the

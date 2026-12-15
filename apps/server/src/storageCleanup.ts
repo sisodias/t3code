@@ -45,6 +45,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { parse as parseYaml } from "yaml";
 
+import { WorktreeProcesses } from "./process/worktreeProcesses.ts";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -348,6 +349,7 @@ export class StorageCleanup extends Context.Service<
 >()("t3/storageCleanup") {}
 
 const make = Effect.gen(function* () {
+  const worktreeProcesses = yield* WorktreeProcesses;
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* Settings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
@@ -1021,6 +1023,34 @@ const make = Effect.gen(function* () {
     const resolved = path.resolve(worktreePath, commonDir.stdout.trim());
     return path.basename(resolved) === ".git" ? path.dirname(resolved) : resolved;
   });
+
+  // Remote-tracking refs can outlive the branch, or still point at a force-pushed commit.
+  const liveBranchMatches = Effect.fn("StorageCleanup.liveBranchMatches")(
+    function* (cwd: string, branch: string, sha: string) {
+      const remotes = yield* git.execute({
+        operation: "StorageCleanup.remotes",
+        cwd,
+        args: ["remote"],
+      });
+      if (!remotes.stdout.trim()) return false;
+      const remote = yield* git.resolvePrimaryRemoteName(cwd);
+      const ref = `refs/heads/${branch}`;
+      const result = yield* git.execute({
+        operation: "StorageCleanup.liveBranch",
+        cwd,
+        args: ["ls-remote", "--refs", "--exit-code", "--", remote, ref],
+        env: { GIT_TERMINAL_PROMPT: "0" },
+        timeoutMs: 10_000,
+        allowNonZeroExit: true,
+      });
+      return (
+        result.exitCode === 0 &&
+        !result.stdoutTruncated &&
+        result.stdout.trim() === `${sha}\t${ref}`
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
 
   const localChangesReason = Effect.fn("StorageCleanup.localChangesReason")(function* (
     cwd: string,
@@ -1717,6 +1747,24 @@ const make = Effect.gen(function* () {
         // A worktree is unchanged before its first commit, so only finished threads qualify.
         const unchangedApplies =
           settings.worktreeUnchanged && (settledThread !== undefined || thread.archivedAt !== null);
+        const bySettlement = settled && !old;
+        if (
+          group.some((member) => member.pinnedAt != null && member.settledAt !== null) ||
+          settlementChain.some((member) => member.pinnedAt != null)
+        )
+          return keep("thread is pinned");
+        if (bySettlement && (scratch || taskFolder !== null))
+          return keep("settled cleanup requires a single Git worktree");
+        if (
+          bySettlement &&
+          [...group, ...settlementChain].some(
+            (member) =>
+              member.pinnedAt != null ||
+              member.settledOverride === "active" ||
+              (member.snoozedUntil != null && DateTime.toEpochMillis(member.snoozedUntil) > now),
+          )
+        )
+          return keep("thread is held");
         let eligible = deleted || old || settled;
         let removalReason = deleted
           ? "thread was deleted"
@@ -1794,6 +1842,9 @@ const make = Effect.gen(function* () {
               return (
                 previous === undefined ||
                 shell.branch !== thread.branch ||
+                !Equal.equals(shell.pinnedAt, previous.pinnedAt) ||
+                !Equal.equals(shell.snoozedUntil, previous.snoozedUntil) ||
+                shell.settledOverride !== previous.settledOverride ||
                 !Equal.equals(shell.settledAt, previous.settledAt) ||
                 (shell.settledAt !== null && !Equal.equals(shell.updatedAt, previous.updatedAt)) ||
                 !storageCleanupThreadIdle(shell, now, serverSettings) ||
@@ -2208,6 +2259,12 @@ const make = Effect.gen(function* () {
         if (changes !== null) return keep(changes);
         const blocked = yield* blockedSinceCheck();
         if (blocked !== null) return keep(blocked);
+        if (
+          bySettlement &&
+          (thread.branch === null ||
+            !(yield* liveBranchMatches(worktreePath, thread.branch, head.commitSha)))
+        )
+          return keep("branch head is not confirmed on the live remote");
         // Inspect before the lease; provider startup must not wait for directory traversal.
         const inspection = yield* measureWorktree(worktreePath, true);
         if (inspection.reason !== null) return keep(inspection.reason);
@@ -2237,6 +2294,8 @@ const make = Effect.gen(function* () {
             if (yield* settingsChangedSinceCheck) return keep("settings changed since check");
             const submodules = yield* submoduleRemoval(worktreePath, settings, gitlinks);
             if (submodules.reason !== null) return keep(submodules.reason);
+            if (submodules.force && bySettlement)
+              return keep("settled cleanup cannot force removal");
             if (submodules.force) {
               const changes = yield* localChangesReason(worktreePath, settings);
               if (changes !== null) return keep(changes);
@@ -2244,6 +2303,7 @@ const make = Effect.gen(function* () {
             const repository = yield* worktreeRepository(worktreePath);
             const adminDir = yield* worktreeAdminDir(worktreePath);
             yield* removeLinkedWorktree({
+              reap: worktreeProcesses.reap,
               operation: "StorageCleanup.cleanupGit",
               cwd: repository,
               worktreePath,

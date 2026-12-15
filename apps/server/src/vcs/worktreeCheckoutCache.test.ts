@@ -163,6 +163,26 @@ describe.skipIf(!symlinksSupported)("worktree checkout cache", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect("hydrates only matching lockfiles, with private dependency caches", () =>
+    Effect.gen(function* () {
+      const { repo, create } = yield* setup;
+      const lock = NodePath.join(repo, "pnpm-lock.yaml");
+      const cache = NodePath.join("node_modules", ".cache", "test");
+      NodeFS.mkdirSync(NodePath.dirname(NodePath.join(repo, cache)), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(repo, cache), "original");
+      NodeFS.writeFileSync(lock, "v1");
+      sh(repo, ["add", "pnpm-lock.yaml"]);
+      sh(repo, ["commit", "-qm", "lock"]);
+      const first = yield* create("matching", "main", false);
+      assert.equal(NodeFS.readFileSync(NodePath.join(first, cache), "utf8"), "original");
+      NodeFS.writeFileSync(NodePath.join(first, cache), "edit");
+      assert.equal(NodeFS.readFileSync(NodePath.join(repo, cache), "utf8"), "original");
+      NodeFS.writeFileSync(lock, "v2");
+      const other = yield* create("different");
+      assert.isFalse(NodeFS.existsSync(NodePath.join(other, "node_modules")));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("moves an older cached checkout to the requested commit", () =>
     Effect.gen(function* () {
       const fixture = yield* setup;

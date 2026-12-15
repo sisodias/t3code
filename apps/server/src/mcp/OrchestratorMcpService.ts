@@ -1,3 +1,4 @@
+import { LaunchAdmission, deferredMessage } from "../process/launchAdmission.ts";
 import {
   CommandId,
   ProviderDriverKind,
@@ -1528,6 +1529,7 @@ const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
   const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+  const admit = yield* LaunchAdmission;
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
@@ -3298,6 +3300,8 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
+      if (!isRetryOfAcceptedDelegation && !(yield* admit))
+        return yield* failure("orchestration_error", deferredMessage);
       const target = yield* resolveTargetRechecking({
         parent,
         target: input.target,
@@ -3715,6 +3719,8 @@ const make = Effect.gen(function* () {
                 index,
               });
               const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
+              if (!isRetryOfAcceptedCreation && !(yield* admit))
+                return yield* failure("orchestration_error", deferredMessage);
               const committedThread = isRetryOfAcceptedCreation
                 ? yield* threadManagement
                     .getThreadShell(threadId)

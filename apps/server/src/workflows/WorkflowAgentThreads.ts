@@ -1,3 +1,4 @@
+import { LaunchAdmission, deferredMessage } from "../process/launchAdmission.ts";
 // Agent steps as threads: a step's turn is an ordinary thread turn that was asked for a result.
 import {
   CommandId,
@@ -65,6 +66,7 @@ const failed = (reason: string) => (cause: unknown) =>
   });
 
 const make = Effect.gen(function* () {
+  const admit = yield* LaunchAdmission;
   const threads = yield* ThreadManagement.ThreadManagementService;
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const projects = yield* ProjectService.ProjectService;
@@ -174,6 +176,8 @@ const make = Effect.gen(function* () {
       const environment = elsewhere(input.environment);
       if (environment !== undefined) return yield* linked.start(input, environment, id, here);
       const commandId = CommandId.make(id);
+      if (!(yield* admit) && !(yield* threads.hasReceipt(commandId)))
+        return yield* new WorkflowAgentError({ reason: deferredMessage });
       const messageId = MessageId.make(id);
       const outputSchema =
         input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema };

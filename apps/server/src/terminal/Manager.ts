@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
 import * as NodeChildProcess from "node:child_process";
 
+import { WorktreeProcesses } from "../process/worktreeProcesses.ts";
 import { withTerminalLease } from "../workspace/workspaceLease.ts";
 import {
   DEFAULT_TERMINAL_ID,
@@ -2173,6 +2174,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const platform = yield* HostProcess.Platform;
   const architecture = yield* HostProcess.Architecture;
   const agentScope = yield* AgentScope;
+  const worktreeProcesses = yield* WorktreeProcesses;
   const resolveExecutable = yield* SpawnExecutableResolution;
   // Inherit the full environment minus createTerminalSpawnEnv's blocklist; allowlists silently drop user tooling variables.
   const baseEnv = options.env ?? process.env;
@@ -3430,6 +3432,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
 
     if (attempt._tag === "Success") {
+      if (session.worktreePath !== null)
+        yield* worktreeProcesses.track(session.worktreePath, attempt.success, launch.unit);
       return {
         process: attempt.success,
         shell: candidate.shell,
@@ -3778,6 +3782,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       }
 
       const next = inspectResult.value;
+      if (process) yield* worktreeProcesses.observe(process, next.processIds);
       yield* registerTerminalProcesses({
         threadId: session.threadId,
         terminalId: session.terminalId,

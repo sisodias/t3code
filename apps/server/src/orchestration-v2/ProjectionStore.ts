@@ -1,3 +1,4 @@
+import { rehydrateItem } from "./settledArchive.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
@@ -1714,9 +1715,11 @@ const decodeMessagePayload = Schema.decodeUnknownEffect(
 const decodePlanJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2PlanArtifactSchema),
 );
-const decodeTurnItemPayload = Schema.decodeUnknownEffect(
+const decodeStoredTurnItem = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
 );
+const decodeTurnItemPayload = (json: string) =>
+  rehydrateItem(json).pipe(Effect.flatMap(decodeStoredTurnItem));
 const decodeTurnItemPayloadSync = Schema.decodeUnknownSync(
   Schema.fromJsonString(OrchestrationV2TurnItemJsonSchema),
 );
@@ -9827,6 +9830,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const byIdentity = new Map(
                 payloads.map((row) => [`${row.thread_id}:${row.turn_item_id}`, row.payload_json]),
               );
+              for (const [id, json] of byIdentity) {
+                if (json.startsWith('{"t3Archive":'))
+                  byIdentity.set(
+                    id,
+                    yield* rehydrateItem(json).pipe(
+                      Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+                    ),
+                  );
+              }
               // One synchronous pass: a jump materializes thousands of rows, and a fiber
               // step per row costs more than decoding it.
               return yield* Effect.try({
@@ -9885,7 +9897,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   SELECT
                     item.thread_id,
                     item.turn_item_id,
-                    octet_length(item.payload_json) AS bytes,
+                    CASE WHEN item.type IN ('command_execution','dynamic_tool')
+                      AND substr(item.payload_json,1,13)='{"t3Archive":'
+                      THEN json_extract(item.payload_json,'$.t3Archive.bytes')
+                      ELSE octet_length(item.payload_json) END AS bytes,
                     CASE
                       WHEN item.type = 'subagent' AND item.thread_id = ${threadId}
                         THEN json_extract(item.payload_json, '$.subagentId')

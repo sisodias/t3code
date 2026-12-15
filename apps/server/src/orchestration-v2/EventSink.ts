@@ -1,3 +1,4 @@
+import { rehydrateItem } from "./settledArchive.ts";
 import {
   CommandId,
   type OrchestrationV2Run,
@@ -891,7 +892,15 @@ const layerBase: Layer.Layer<
           FROM orchestration_v2_projection_turn_items
           WHERE turn_item_id = ${input.expected.id}
           LIMIT 1
-        `,
+        `.pipe(
+          Effect.flatMap((rows) =>
+            Effect.forEach(rows, (row) =>
+              rehydrateItem(row.payload_json).pipe(
+                Effect.map((payload_json) => ({ payload_json })),
+              ),
+            ),
+          ),
+        ),
         expectedJson,
         input.events,
       );

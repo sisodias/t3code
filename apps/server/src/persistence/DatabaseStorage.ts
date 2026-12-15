@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { DatabaseReclaimError, type DatabaseStorageStatus } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -21,8 +22,8 @@ import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
 import { forkParked } from "../serverActivation.ts";
 
 // Bound each reclaim pass to one minute of churn.
-const RECLAIM_PAGES_PER_PASS = 1024;
-const RECLAIM_BATCH_SIZE = 4;
+const RECLAIM_PAGES_PER_PASS = 4096;
+const RECLAIM_BATCH_SIZE = 16;
 const COMPACTION_INTERVAL = Duration.hours(6);
 
 export class DatabaseStorage extends Context.Service<
@@ -47,6 +48,8 @@ const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  const env = yield* HostProcess.Environment;
+  const retention = env.T3_SETTLED_RETENTION;
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -171,6 +174,28 @@ const make = Effect.gen(function* () {
       sliceStarted = yield* Clock.monotonicTimeNanos;
     });
     const result = yield* maintenance.pruneEventStore(betweenPages);
+    if (retention === "archive" || retention === "restore") {
+      const changed = yield* maintenance.maintainSettled(
+        retention,
+        Number(env.T3_SETTLED_RETENTION_DAYS ?? 30),
+        betweenPages,
+      );
+      if (changed > 0) yield* Effect.logInfo("Settled thread maintenance", { retention, changed });
+    }
+    // TRUNCATE waits on readers. A busy reader should defer it, not stall foreground commits.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const writer = yield* sql.reserve;
+        const pragma = (statement: string) => writer.execute(statement, [], undefined);
+        const [row] = yield* pragma("PRAGMA busy_timeout");
+        const timeout = Number((row as { timeout: number }).timeout);
+        yield* Effect.acquireUseRelease(
+          pragma("PRAGMA busy_timeout = 0"),
+          () => pragma("PRAGMA wal_checkpoint(TRUNCATE)"),
+          () => pragma(`PRAGMA busy_timeout = ${timeout}`).pipe(Effect.orDie),
+        );
+      }),
+    );
     const completedAt = yield* Clock.currentTimeMillis;
     yield* fs.writeFileString(compactedAtPath, String(completedAt)).pipe(Effect.ignore);
     if (
