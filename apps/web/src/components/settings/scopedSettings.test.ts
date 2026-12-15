@@ -219,7 +219,7 @@ describe("scoped settings writes", () => {
         worktreeOnDelete: false,
         worktreeOnMerge: false,
         worktreeUnchanged: false,
-        worktreeKeepWhen: "uncommitted-changes",
+        worktreeKeepWhen: "any-local-files",
       },
     ]);
   });
@@ -398,11 +398,11 @@ describe("scoped settings writes", () => {
             mode: "custom",
             rules: {
               worktreeAfterDays: 30,
-              worktreeSettledAfterDays: null,
+              worktreeSettledAfterDays: 3,
               worktreeOnDelete: true,
               worktreeOnMerge: false,
               worktreeUnchanged: false,
-              worktreeKeepWhen: "uncommitted-changes",
+              worktreeKeepWhen: "any-local-files",
             },
           },
         },

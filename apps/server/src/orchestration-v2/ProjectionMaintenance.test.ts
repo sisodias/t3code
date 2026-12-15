@@ -564,3 +564,54 @@ it.effect("an interrupted purge leaves a stream that still decodes", () =>
     assert.equal(Array.from(stream).at(-1)?.event.type, "thread.deleted");
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("round trips settled command output and refuses corrupt archives", () =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+    const sql = yield* SqlClient.SqlClient;
+    const now = yield* DateTime.now;
+    const id = ThreadId.make("thread:settled");
+    const thread = { ...makeThread(id, now), settledAt: now, pinnedAt: null };
+    yield* sink.write({
+      events: [threadCreated(thread, now), itemEvent(id, now, itemSpecs[0], 69)],
+    });
+    const before = yield* projections.getThreadProjection(id);
+    const timeline = projections.getTimelinePage(id, { view: "activity", limit: 5 });
+    const beforePage = yield* timeline;
+    const read = sql<{
+      payload_json: string;
+    }>`SELECT payload_json FROM orchestration_v2_projection_turn_items`.pipe(
+      Effect.map((rows) => rows[0]!.payload_json),
+    );
+    const raw = yield* read;
+    assert.equal(yield* maintenance.maintainSettled("archive"), 0);
+    yield* TestClock.adjust("31 days");
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.pinnedAt',${DateTime.formatIso(now)})`;
+    assert.equal(yield* maintenance.maintainSettled("archive"), 0);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.pinnedAt',NULL,'$.settledAt',NULL)`;
+    assert.equal(yield* maintenance.maintainSettled("archive"), 0);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledAt',${DateTime.formatIso(now)})`;
+    const startDuringCompression =
+      sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledAt',NULL)`.pipe(
+        Effect.asVoid,
+        Effect.orDie,
+      );
+    assert.equal(yield* maintenance.maintainSettled("archive", 30, startDuringCompression), 0);
+    assert.equal(yield* read, raw);
+    yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json=json_set(payload_json,'$.settledAt',${DateTime.formatIso(now)})`;
+    assert.equal(yield* maintenance.maintainSettled("archive"), 1);
+    const chunk = yield* read;
+    assert.isBelow(chunk.length, raw.length / 2);
+    assert.deepEqual(yield* projections.getThreadProjection(id), before);
+    assert.deepEqual(yield* timeline, beforePage);
+    assert.equal(yield* maintenance.maintainSettled("archive"), 0);
+    yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json=json_set(payload_json,'$.t3Archive.sha256','broken')`;
+    assert.isTrue(yield* Effect.isFailure(projections.getThreadProjection(id)));
+    assert.isTrue(yield* Effect.isFailure(maintenance.maintainSettled("restore")));
+    yield* sql`UPDATE orchestration_v2_projection_turn_items SET payload_json=${chunk}`;
+    assert.equal(yield* maintenance.maintainSettled("restore"), 1);
+    assert.equal(yield* read, raw);
+  }).pipe(Effect.provide(layerTest)),
+);

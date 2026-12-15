@@ -14,6 +14,8 @@ import * as Logger from "effect/Logger";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { vi } from "vite-plus/test";
 
+import * as Admission from "./launchAdmission.ts";
+import * as WorktreeProcesses from "./worktreeProcesses.ts";
 import * as ServerConfig from "../config.ts";
 import { makeCodexAppServerSpawnCommand } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -398,3 +400,72 @@ describe("AgentScope service", () => {
     ),
   );
 });
+
+it.effect("only reaps the worktree's own terminal scope, even after the terminal exits", () =>
+  Effect.gen(function* () {
+    const stopped: string[] = [];
+    const jobs = yield* WorktreeProcesses.WorktreeProcesses.pipe(
+      Effect.provide(WorktreeProcesses.layer),
+      Effect.provideService(AgentScope, {
+        ...AgentScope.defaultValue(),
+        stop: (unit) =>
+          Effect.sync(() => {
+            stopped.push(unit);
+          }),
+      }),
+    );
+    const child = (pid: number) => ({
+      pid,
+      write: () => {},
+      resize: () => {},
+      kill: () => assert.fail("unscoped signal"),
+      onData: () => () => {},
+      onExit: (callback: (event: { exitCode: number; signal: null }) => void) => {
+        callback({ exitCode: 0, signal: null });
+        return () => {};
+      },
+    });
+    yield* jobs.track("/first", child(process.pid), "server");
+    yield* jobs.track("/first", child(process.ppid), "caller");
+    yield* jobs.track("/first", child(10101010), "owned");
+    yield* jobs.track("/second", child(20202020), "other");
+    yield* jobs.reap("/first");
+    yield* jobs.reap("/first");
+    assert.deepEqual(stopped, ["owned"]);
+  }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);
+
+it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "host admission recognizes the disk CLI envelope, RAM holds and a server-only override",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const bin = yield* fs.makeTempDirectoryScoped();
+      const empty = yield* fs.makeTempDirectoryScoped();
+      const check = (override = false, path = bin) =>
+        Effect.flatten(Admission.LaunchAdmission).pipe(
+          Effect.provide(Admission.layer),
+          Effect.provideService(HostProcess.Environment, {
+            PATH: path,
+            ...(override ? { T3_BACKGROUND_ADMISSION_BYPASS: "1" } : {}),
+          }),
+        );
+      assert.isTrue(yield* check(false, empty));
+      const write = (name: string, json: string) =>
+        fs.writeFileString(NodePath.join(bin, name), `#!/bin/sh\nprintf '%s' '${json}'\n`, {
+          mode: 0o755,
+        });
+      yield* write("siso-disk", '{"ok":true,"data":{"decision":"ready"}}');
+      assert.isTrue(yield* check());
+      yield* write("siso-disk", '{"ok":true,"data":{"decision":"defer"}}');
+      assert.isFalse(yield* check());
+      yield* write(
+        "siso-disk",
+        '{"ok":true,"data":{"decision":"ready","ram":{"state":"emergency"}}}',
+      );
+      assert.isFalse(yield* check());
+      yield* write("siso-disk", '{"ok":true,"data":{"decision":"ready","disk":"hold"}}');
+      assert.isFalse(yield* check());
+      assert.isTrue(yield* check(true));
+    }).pipe(Effect.provide(ProcessRunner.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+);

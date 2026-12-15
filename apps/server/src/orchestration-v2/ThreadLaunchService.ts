@@ -1,3 +1,4 @@
+import { LaunchAdmission, deferredMessage } from "../process/launchAdmission.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
@@ -339,6 +340,7 @@ function failureDetail(error: unknown): string {
 }
 
 const make = Effect.gen(function* () {
+  const admit = yield* LaunchAdmission;
   const projects = yield* ProjectService.ProjectService;
   const setupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
   const cloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
@@ -1567,6 +1569,13 @@ const make = Effect.gen(function* () {
       }
 
       const launchReceipt = yield* readReceipt(input, input.commandId);
+      if (
+        input.createdBy === "agent" &&
+        input.initialMessage?.scheduledTaskId === undefined &&
+        Option.isNone(launchReceipt) &&
+        !(yield* admit)
+      )
+        return yield* mapError(input, "create-thread")(deferredMessage);
       yield* threads.assertProviderInstanceEnabled({
         projectId: input.projectId,
         commandId: input.commandId,

@@ -1,3 +1,4 @@
+import { rehydrateItem } from "./settledArchive.ts";
 import {
   OrchestrationV2TurnItemJson,
   type OrchestrationV2ProjectedTurnItem,
@@ -469,7 +470,8 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         const payloads = data.payloads ?? [];
         const toolPayloads = data.toolPayloads ?? [];
         const decode = (row: FindPayload) =>
-          decodeItem(row.payload).pipe(
+          rehydrateItem(row.payload).pipe(
+            Effect.flatMap(decodeItem),
             Effect.map((item) => ({ ...row, item })),
             Effect.mapError(
               (cause) => new ProjectionStoreReadError({ threadId: input.threadId, cause }),

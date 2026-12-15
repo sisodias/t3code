@@ -37,12 +37,14 @@ Configure worktrees in **Settings → Worktrees** (environment default or projec
 
 ### Storage cleanup
 
-Enable automatic cleanup in **Settings → Worktrees → Cleanup** (off by default; runs on startup, on change, and hourly). Projects can set **Automatic worktree cleanup** to **Inherit**, **Off**, or **Custom**.
+Check **Settings → Worktrees → Cleanup** to see the rules for this server. With no saved cleanup settings, T3 checks on startup, on changes and hourly. It can remove a clean Git worktree after three idle days following settlement. The branch tip must still match the primary remote. If the remote is unavailable, T3 keeps the checkout. The branch and thread stay available for the next turn.
+
+Set **Automatic worktree cleanup** to **Off** to keep a project's worktrees. **Inherit** uses the server rules and **Custom** lets you choose different rules.
 
 - **Triggers**: Inactive days, days after settlement (`0` = next cleanup), merged PRs (including GitHub squash/rebase merges into the default branch), or settled/archived threads with no commits beyond the default branch.
-- **Safety**: Active sessions and shared worktrees are never removed. **Keep worktrees with local changes** defaults to **Uncommitted changes** (protects tracked edits and untracked files; removes ignored files like `.env`/build output). Choose **Any local files** (also protects ignored files except `node_modules`) or **Edited tracked files** (protects tracked edits only).
+- **Safety**: Active sessions and shared worktrees are never removed. Pin a thread to keep its worktree. The default **Any local files** protects ignored files except `node_modules`. **Uncommitted changes** protects tracked edits and untracked files but allows removing ignored files such as `.env`. **Edited tracked files** protects tracked edits only.
 - **Delete with deleted threads**: Enable **Delete worktrees with deleted threads** to automatically clean up safe worktrees once their last thread is deleted.
-- **Scratch folders**: Inactive and settled rules also apply to [no-project scratch folders](./thread-sidebar.md#start-without-a-project) (skipped if they contain a Git repo or enabled scheduled task). Because scratch files aren't in Git, deleted files cannot be recovered.
+- **Scratch folders**: The default settlement rule skips scratch and multi-repository folders. An explicit inactivity rule can remove [no-project scratch folders](./thread-sidebar.md#start-without-a-project) (skipped if they contain a Git repo or enabled scheduled task). Because scratch files aren't in Git, deleted files cannot be recovered.
 - **Manual run**: Click **Delete now** to run rules immediately and inspect what was removed, kept, or orphaned (untracked folders are listed but never auto-deleted).
 - **Captures and logs**: Browser captures and rotated logs have separate machine-wide retention periods.
 

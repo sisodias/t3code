@@ -61,6 +61,19 @@ openssl rand -hex 32
 
 Restart `vp run dev --share` and open its printed pairing URL once per browser profile. Never commit or publish the token or startup URLs. Desktop and non-dev servers ignore it; see [environment auth](../internals/04_environment-auth.md#reusable-dev-credential).
 
+## Local storage maintenance
+
+Start the server with `T3_SETTLED_RETENTION=archive` to compress large completed command and tool outputs during history maintenance. The age threshold is 30 days. Set `T3_SETTLED_RETENTION_DAYS` to an integer from 1 through 3650 to change it. Leave the variable unset for normal operation without further compression. Existing archives still open on demand.
+
+Chunks stay inside the owning local database, keyed by project, thread and item. Keep each tenant's T3 home on its own local storage. Before downgrading to a build without archive support, allow room for decompressed history, run with `T3_SETTLED_RETENTION=restore` and wait for maintenance to finish. Maintenance normally runs every six hours. Check for remaining chunks locally with a read-only connection.
+
+```sql
+SELECT count(*) FROM orchestration_v2_projection_turn_items
+WHERE substr(payload_json, 1, 13) = '{"t3Archive":';
+```
+
+On hosts with `siso-agent-admit` or `siso-disk` installed when T3 starts, a hold or unreadable capacity report defers background launches. Interactive turns remain available. Set `T3_BACKGROUND_ADMISSION_BYPASS=1` in the server environment for emergency recovery and remove it after recovery.
+
 ## Checks
 
 - `vp run check:changed` — CI's fast checks for your branch (format, lint, knip, i18n catalogs, lint and type check of the affected packages, nearby tests, and React Compiler coverage).

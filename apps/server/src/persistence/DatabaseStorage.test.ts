@@ -41,17 +41,19 @@ it.effect.each([false, true])("returns freed pages online without losing data (f
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const storage = yield* DatabaseStorage.DatabaseStorage;
+    if (file)
+      assert.deepEqual(yield* sql`PRAGMA journal_size_limit`, [{ journal_size_limit: 67108864 }]);
     assert.deepEqual(yield* sql`PRAGMA auto_vacuum`, [{ auto_vacuum: 2 }]);
     yield* sql`CREATE TABLE retained (value TEXT)`;
     yield* sql`INSERT INTO retained VALUES ('keep')`;
     yield* sql`CREATE TABLE discarded (value BLOB)`;
-    yield* sql`INSERT INTO discarded VALUES (zeroblob(6291456))`;
+    yield* sql`INSERT INTO discarded VALUES (zeroblob(18874368))`;
     yield* sql`DROP TABLE discarded`;
     const initial = yield* freePages;
     assert.lengthOf(yield* sql`PRAGMA incremental_vacuum(8)`, 8);
     const before = yield* freePages;
     assert.equal(initial - before, 8);
-    assert.isAbove(before, 1024);
+    assert.isAbove(before, 4096);
     const spans: Array<Tracer.NativeSpan> = [];
     const tracer = Tracer.make({
       span(options) {
@@ -66,15 +68,15 @@ it.effect.each([false, true])("returns freed pages online without losing data (f
       Effect.withTracerEnabled(true),
     );
     yield* reclaim;
-    assert.equal(before - (yield* freePages), 1024);
+    assert.equal(before - (yield* freePages), 4096);
     assert.deepEqual(
       spans.map((span) => span.name),
       ["DatabaseStorage.reclaim"],
     );
-    assert.equal(spans[0]?.attributes.get("db.reclaimed_pages"), 1024);
+    assert.equal(spans[0]?.attributes.get("db.reclaimed_pages"), 4096);
     yield* reclaim;
     assert.equal(yield* freePages, 0);
-    assert.equal(spans[1]?.attributes.get("db.reclaimed_pages"), before - 1024);
+    assert.equal(spans[1]?.attributes.get("db.reclaimed_pages"), before - 4096);
     assert.deepEqual(yield* sql`SELECT value FROM retained`, [{ value: "keep" }]);
   }).pipe(Effect.provide(storageLayer(file))),
 );
