@@ -1293,6 +1293,20 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
             delivery: "file",
             fields,
           });
+
+          const lineage = shell.lineage;
+          for (const delegated of [
+            { lineage: { ...lineage, relationshipToParent: "subagent" as const } },
+            { lineage, delegatedFrom: { threadId: ThreadId.make("remote-parent") } },
+          ]) {
+            Object.assign(shell, delegated);
+            const denied = yield* service
+              .requestSecret(makeScope(), { label: "Child", reason: "test", value: "fixture" })
+              .pipe(Effect.flip);
+            expect(denied.code).toBe("invalid_request");
+            expect(denied.message).toContain("parent");
+          }
+          expect(dispatched).toHaveLength(1);
         }).pipe(Effect.provide(layer));
       }),
   );

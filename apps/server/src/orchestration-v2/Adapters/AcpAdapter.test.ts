@@ -4124,6 +4124,7 @@ describe("AcpAdapter", () => {
         const runForm = Effect.fn("runForm")(function* (
           requestedSchema: FormSchema,
           opts: {
+            readonly delegated?: boolean;
             readonly runtimeMode?: RuntimeMode;
             readonly meta?: EffectAcpSchema.CreateElicitationRequest["_meta"];
             readonly answer?: (
@@ -4147,6 +4148,11 @@ describe("AcpAdapter", () => {
               }),
             },
           });
+          if (opts.delegated) {
+            Object.assign(acp.thread.appThread, {
+              delegatedFrom: { threadId: ThreadId.make("remote-parent") },
+            });
+          }
           const t1 = yield* acp.thread.startTurn("go");
           const first = yield* acp.harness.awaitEvent(
             (
@@ -4208,6 +4214,12 @@ describe("AcpAdapter", () => {
           })).response,
           { action: "decline" },
         );
+        const child = yield* runForm(schema, {
+          delegated: true,
+          answer: () => assert.fail("child opened a question card"),
+        });
+        assert.isEmpty(child.requests);
+        assert.deepStrictEqual(child.response, { action: "cancel" });
         const auto = yield* runForm(
           { type: "object", properties: { approved: { type: "boolean" } } },
           { runtimeMode: "full-access", meta: { codex_approval_kind: "mcp_tool_call" } },

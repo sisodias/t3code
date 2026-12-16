@@ -62,6 +62,7 @@ import {
   type ServerProviderCompatibilityAdvisory,
   type ServerProviderModel,
   isDelegatedAppThread,
+  DELEGATED_INPUT_DENIAL,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -6928,6 +6929,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
 
             if (payload.item.delivery === "async" && payload.item.questions?.length) {
+              if (isDelegatedAppThread(context.input.appThread)) return;
               const artifacts = yield* buildUserInputRequestArtifacts({
                 context,
                 nativeItemId: payload.item.id,
@@ -7559,6 +7561,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               );
             }
 
+            if (isDelegatedAppThread(context.input.appThread)) {
+              return yield* new CodexErrors.CodexAppServerRequestError({
+                code: -32000,
+                errorMessage: DELEGATED_INPUT_DENIAL,
+              });
+            }
+
             const artifacts = yield* buildUserInputRequestArtifacts({
               context,
               nativeItemId: payload.itemId,
@@ -7603,7 +7612,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return {
               answers: toCodexUserInputAnswers(resolved, artifacts.nativeQuestionIds),
             } satisfies CodexSchema.ToolRequestUserInputResponse;
-          }).pipe(Effect.orDie),
+          }).pipe(
+            Effect.catch((error) =>
+              isCodexAppServerRequestError(error) ? Effect.fail(error) : Effect.die(error),
+            ),
+          ),
         );
 
         const makeRootTerminalEvent = Effect.fn("CodexAdapter.makeRootTerminalEvent")(
