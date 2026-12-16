@@ -36,6 +36,7 @@ import {
   isRuntimeModeAbove,
   parseGoalCommand,
   type TurnTokenUsage,
+  isDelegatedAppThread,
 } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { AgentScope, AgentScopeThreadId } from "@t3tools/shared/AgentScope";
@@ -8839,6 +8840,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             transportRequestId: string,
           ) {
             if (!(yield* awaitRequestTurn(generation))) {
+              return { answers: null, acknowledgeNativeResponse: Effect.void };
+            }
+            // Permission questions, extensions and forms map null to native cancellation.
+            const context = yield* activeContext;
+            if (isDelegatedAppThread(context.input.appThread)) {
               return { answers: null, acknowledgeNativeResponse: Effect.void };
             }
             return yield* runRuntimeCallbackAtGeneration(

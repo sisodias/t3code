@@ -695,6 +695,9 @@ export function applyOrchestrationV2ThreadVisit<Thread extends OrchestrationV2Ap
   };
 }
 
+export const DELEGATED_INPUT_DENIAL =
+  "Delegated agents cannot ask for input or secrets. Proceed autonomously or report the blocker to your parent.";
+
 /** A thread another agent drives: a local subagent or a task delegated from a linked environment. */
 export const isDelegatedAppThread = (
   thread: Pick<OrchestrationV2AppThread, "lineage" | "delegatedFrom">,

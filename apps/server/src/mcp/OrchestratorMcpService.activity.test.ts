@@ -1186,6 +1186,21 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
     expect(asRef.code).toBe("invalid_request");
     expect(asRef.message).not.toContain("482916");
     expect(saved).toHaveLength(1);
+    for (const metadata of [
+      { lineage: { ...projection.thread.lineage, relationshipToParent: "subagent" } },
+      {
+        lineage: projection.thread.lineage,
+        delegatedFrom: { threadId: ThreadId.make("remote-parent") },
+      },
+    ]) {
+      Object.assign(projection.thread, metadata);
+      const denied = yield* service
+        .requestSecret(makeScope(), { label: "Child", reason: "test", value: "fixture" })
+        .pipe(Effect.flip);
+      expect(denied.code).toBe("invalid_request");
+      expect(denied.message).toContain("parent");
+      expect(saved).toHaveLength(1);
+    }
     expect(dispatched).toEqual([]);
   }).pipe(Effect.provide(layer), Effect.runPromise);
 });
