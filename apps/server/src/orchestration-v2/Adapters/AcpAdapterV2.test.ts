@@ -962,6 +962,7 @@ const makeAdvertisedCompactionHarness = Effect.fnUntraced(function* (
 });
 
 const runFormElicitation = (input: {
+  readonly delegated?: boolean;
   readonly name: string;
   readonly requestedSchema: unknown;
   readonly answer: (
@@ -1009,15 +1010,17 @@ const runFormElicitation = (input: {
       runtimePolicy,
     });
     const providerThread = yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
-    yield* runtime.startTurn(
-      makeTurnInput({
-        threadId,
-        providerThread,
-        instanceId,
-        runtimePolicy,
-        now: yield* DateTime.now,
-      }),
-    );
+    const turn = makeTurnInput({
+      threadId,
+      providerThread,
+      instanceId,
+      runtimePolicy,
+      now: yield* DateTime.now,
+    });
+    if (input.delegated) {
+      Object.assign(turn.appThread.lineage, { relationshipToParent: "subagent" });
+    }
+    yield* runtime.startTurn(turn);
     const first = Option.getOrThrow(
       yield* runtime.events.pipe(
         Stream.filter(
@@ -8093,6 +8096,14 @@ describe("AcpAdapterV2", () => {
         properties: { count: { type: "integer" }, note: { type: "string" } },
         required: ["count"],
       };
+      const child = yield* runFormElicitation({
+        name: "delegated",
+        delegated: true,
+        requestedSchema,
+        answer: () => assert.fail("child opened a question card"),
+      });
+      assert.isUndefined(child.questions);
+      assert.deepStrictEqual(child.response, { action: "cancel" });
       const invalid = yield* runFormElicitation({
         name: "invalid-required",
         requestedSchema,
