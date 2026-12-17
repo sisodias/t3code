@@ -1367,6 +1367,19 @@ const make = Effect.gen(function* () {
       );
     }
 
+    const resolvedModel = provider?.models.find((candidate) => candidate.slug === model);
+    if (resolvedModel?.isLegacy === true && input.target?.allowLegacyModel !== true) {
+      const current = provider?.models.find(
+        (candidate) => candidate.isLegacy !== true && !candidate.isCustom,
+      )?.slug;
+      return yield* failure(
+        "model_unavailable",
+        `Model ${model} on provider ${instanceId} is a legacy model and is blocked for child tasks.` +
+          (current === undefined ? "" : ` Use the current model ${current} instead.`) +
+          " Only a deliberate legacy comparison (blinded-eval) may set target.allowLegacyModel: true.",
+      );
+    }
+
     const requestedOptions = input.target?.options;
     if (requestedOptions !== undefined) {
       const descriptors = provider.models.find((candidate) => candidate.slug === model)
@@ -2017,8 +2030,9 @@ const make = Effect.gen(function* () {
               provider?.models
                 .filter(
                   (model) =>
-                    model.isCustom ||
-                    !modelPreferences[provider.instanceId]?.hiddenModels.includes(model.slug),
+                    model.isLegacy !== true &&
+                    (model.isCustom ||
+                      !modelPreferences[provider.instanceId]?.hiddenModels.includes(model.slug)),
                 )
                 .map((model) => ({
                   id: model.slug,

@@ -113,6 +113,12 @@ export const OrchestratorMcpTarget = Schema.Struct({
       description: "Model id advertised for the selected provider instance.",
     }),
   ),
+  allowLegacyModel: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Legacy models are refused and hidden from orchestrator_capabilities. Set true only for a deliberate legacy comparison (blinded-eval).",
+    }),
+  ),
   options: Schema.optional(
     OrchestratorMcpTargetOptions.annotate({
       description:

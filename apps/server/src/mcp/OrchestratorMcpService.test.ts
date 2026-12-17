@@ -1364,6 +1364,80 @@ describe("OrchestratorMcpService provider resolution", () => {
     }),
   );
 
+  it.effect("hides and refuses legacy models unless allowLegacyModel is set", () =>
+    Effect.gen(function* () {
+      const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+      const claude = providerSnapshot({
+        instanceId: claudeInstanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        model: "claude-opus-5-5",
+      });
+      const layerDependencies = Layer.mergeAll(
+        NodeServices.layer,
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          getThreadRecords: () => Effect.succeed(parentProjection([])),
+        }),
+        ServerSettings.layerTest(),
+        providerRegistryLayer([
+          {
+            ...claude,
+            models: [
+              ...claude.models,
+              {
+                slug: "claude-opus-4-7",
+                name: "Opus 4.7",
+                isCustom: false,
+                isLegacy: true,
+                capabilities: null,
+              },
+            ],
+          },
+        ]),
+        adapterRegistryLayer([claudeInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const capabilities = yield* service.capabilities(scope);
+        const advertised = capabilities.providers[0]?.models.map((model) => model.id) ?? [];
+        assert.notInclude(advertised, "claude-opus-4-7");
+        assert.include(advertised, "claude-opus-5-5");
+
+        const refused = yield* service
+          .delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: { providerInstanceId: claudeInstanceId, model: "claude-opus-4-7" },
+            mode: "async",
+            clientRequestId: "delegate-legacy-1",
+          })
+          .pipe(Effect.flip);
+        assert.equal(refused.code, "model_unavailable");
+        assert.include(refused.message, "legacy model");
+        assert.include(refused.message, "claude-opus-5-5");
+
+        const overridden = yield* service
+          .delegateTask(scope, {
+            task: "Summarize the diff.",
+            target: {
+              providerInstanceId: claudeInstanceId,
+              model: "claude-opus-4-7",
+              allowLegacyModel: true,
+            },
+            mode: "async",
+            clientRequestId: "delegate-legacy-2",
+          })
+          .pipe(Effect.result);
+        if (overridden._tag === "Failure") {
+          assert.notEqual(overridden.failure.code, "model_unavailable", overridden.failure.message);
+        }
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }),
+  );
+
   it.effect("rejects delegation to a provider without a registered adapter", () =>
     Effect.gen(function* () {
       const forkOnlyInstanceId = ProviderInstanceId.make("forkOnly");
