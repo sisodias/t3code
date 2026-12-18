@@ -21,6 +21,11 @@ export function isExplicitRelativePath(value: string): boolean {
   );
 }
 
+/** True when a relative path is `..` itself or begins with a `..` segment. */
+export function hasLeadingParentSegment(value: string): boolean {
+  return value === ".." || value.startsWith("../") || value.startsWith("..\\");
+}
+
 function isRootPath(value: string): boolean {
   // The drive separator is required: a bare `C:` is not the drive root (it
   // means "current directory on C:"), and treating it as already-canonical

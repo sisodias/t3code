@@ -32,7 +32,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+  resolveCanonicalWorkspaceFile,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { openMediaFile } from "./MediaFile.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -745,6 +751,89 @@ describe("AssetAccess", () => {
       expect(yield* resolveAsset(token, "../secret.txt")).toBeNull();
       expect(yield* resolveAsset(token, ".env")).toBeNull();
       expect(yield* resolveAsset(`${token}tampered`, "report.html")).toBeNull();
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("accepts in-root names starting with double dots while rejecting parent escapes", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const parent = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-asset-dotdot-parent-",
+      });
+      const root = path.join(parent, "workspace");
+      const cacheDir = path.join(root, "..cache");
+      const htmlPath = path.join(root, "report.html");
+      const oddCssPath = path.join(root, "..odd.css");
+      const cacheBannerPath = path.join(cacheDir, "banner.png");
+      const outsidePngPath = path.join(parent, "outside.png");
+      yield* fileSystem.makeDirectory(cacheDir, { recursive: true });
+      yield* fileSystem.writeFileString(htmlPath, '<link rel="stylesheet" href="..odd.css">');
+      yield* fileSystem.writeFileString(oddCssPath, "body { color: green; }");
+      yield* fileSystem.writeFileString(cacheBannerPath, "banner");
+      yield* fileSystem.writeFileString(outsidePngPath, "outside");
+      const canonicalOddCssPath = yield* fileSystem.realPath(oddCssPath);
+      const canonicalCacheBannerPath = yield* fileSystem.realPath(cacheBannerPath);
+
+      expect(
+        yield* resolveCanonicalWorkspaceFile({
+          workspaceRoot: root,
+          relativePath: "..odd.css",
+        }),
+      ).toBe(canonicalOddCssPath);
+      expect(
+        yield* resolveCanonicalWorkspaceFile({
+          workspaceRoot: root,
+          relativePath: "..cache/banner.png",
+        }),
+      ).toBe(canonicalCacheBannerPath);
+      expect(
+        yield* resolveCanonicalWorkspaceFile({
+          workspaceRoot: root,
+          relativePath: "../outside.png",
+        }),
+      ).toBeNull();
+      expect(
+        yield* resolveCanonicalWorkspaceFile({
+          workspaceRoot: root,
+          relativePath: "..",
+        }),
+      ).toBeNull();
+
+      const imageResult = yield* issueAssetUrl({
+        resource: {
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: cacheBannerPath,
+        },
+        workspaceRoot: root,
+      });
+      const imageSuffix = imageResult.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const imageSeparatorIndex = imageSuffix.indexOf("/");
+      expect(
+        yield* resolveAsset(
+          imageSuffix.slice(0, imageSeparatorIndex),
+          imageSuffix.slice(imageSeparatorIndex + 1),
+        ),
+      ).toEqual({
+        kind: "file",
+        path: canonicalCacheBannerPath,
+      });
+
+      const result = yield* issueAssetUrl({
+        resource: {
+          _tag: "workspace-file",
+          threadId: ThreadId.make("thread-1"),
+          path: htmlPath,
+        },
+        workspaceRoot: root,
+      });
+      const suffix = result.relativeUrl.slice(`${ASSET_ROUTE_PREFIX}/`.length);
+      const separatorIndex = suffix.indexOf("/");
+      const token = suffix.slice(0, separatorIndex);
+
+      expect(yield* resolveAsset(token, "../outside.png")).toBeNull();
+      expect(yield* resolveAsset(token, "..")).toBeNull();
     }).pipe(Effect.provide(layerTest)),
   );
 

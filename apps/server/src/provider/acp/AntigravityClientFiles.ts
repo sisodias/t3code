@@ -1,3 +1,4 @@
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
@@ -12,7 +13,7 @@ const CLIENT_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
 function isInsideRoot(path: Path.Path, root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  return relative === "" || (!hasLeadingParentSegment(relative) && !path.isAbsolute(relative));
 }
 
 /**

@@ -7,6 +7,7 @@ import {
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import { injectMcpAppCookieBootstrap, injectMcpAppThemeBootstrap } from "@t3tools/shared/mcpApp";
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 import * as ByteSize from "effect/ByteSize";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
@@ -591,9 +592,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const staticRoot = path.resolve(staticDir);
     const staticRequestPath = url.value.pathname === "/" ? "/index.html" : url.value.pathname;
     const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
-    const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
+    const hasRawLeadingParentSegment = hasLeadingParentSegment(rawStaticRelativePath);
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
-    const hasPathTraversalSegment = staticRelativePath.startsWith("..");
+    const hasPathTraversalSegment = hasLeadingParentSegment(staticRelativePath);
     if (
       staticRelativePath.length === 0 ||
       hasRawLeadingParentSegment ||

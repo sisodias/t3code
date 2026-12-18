@@ -1,9 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodePath from "node:path";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 
 export function normalizeAttachmentRelativePath(rawRelativePath: string): string | null {
   const normalized = NodePath.normalize(rawRelativePath).replace(/^[/\\]+/, "");
-  if (normalized.length === 0 || normalized.startsWith("..") || normalized.includes("\0")) {
+  if (normalized.length === 0 || hasLeadingParentSegment(normalized) || normalized.includes("\0")) {
     return null;
   }
   return normalized.replace(/\\/g, "/");

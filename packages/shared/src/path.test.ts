@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   fileBasename,
+  hasLeadingParentSegment,
   workspaceRelativeFilePath,
   isExplicitRelativePath,
   isUncPath,
@@ -48,6 +49,16 @@ describe("path helpers", () => {
     expect(isExplicitRelativePath("./repo")).toBe(true);
     expect(isExplicitRelativePath("..\\repo")).toBe(true);
     expect(isExplicitRelativePath("~/repo")).toBe(false);
+  });
+
+  it("detects leading parent segments without matching dot-dot-prefixed names", () => {
+    expect(hasLeadingParentSegment("..")).toBe(true);
+    expect(hasLeadingParentSegment("../outside.png")).toBe(true);
+    expect(hasLeadingParentSegment("..\\outside.png")).toBe(true);
+    expect(hasLeadingParentSegment("..odd.css")).toBe(false);
+    expect(hasLeadingParentSegment("..cache/banner.png")).toBe(false);
+    expect(hasLeadingParentSegment("...foo")).toBe(false);
+    expect(hasLeadingParentSegment("./..odd.css")).toBe(false);
   });
 
   it("normalizes a bare Windows drive root the same as one with a trailing separator", () => {

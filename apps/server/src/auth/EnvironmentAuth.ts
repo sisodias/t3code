@@ -469,6 +469,9 @@ export class EnvironmentAuth extends Context.Service<
     readonly getSessionState: (
       request: HttpServerRequest.HttpServerRequest,
     ) => Effect.Effect<AuthSessionState, ServerAuthInternalError>;
+    readonly isBrowserOriginAllowed: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => Effect.Effect<boolean>;
     readonly createBrowserSession: (
       credential: string,
       requestMetadata: AuthClientMetadata,
@@ -1360,6 +1363,8 @@ export const make = Effect.gen(function* () {
     getDescriptor: () =>
       Effect.succeed(descriptor).pipe(Effect.withSpan("EnvironmentAuth.getDescriptor")),
     getSessionState,
+    isBrowserOriginAllowed: (request) =>
+      Effect.succeed(isBrowserOriginAllowed(request, trustedBrowserOrigins)),
     createBrowserSession,
     exchangeBootstrapCredentialForAccessToken,
     createPairingLink,

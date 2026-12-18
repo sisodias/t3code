@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
@@ -93,7 +94,7 @@ export function launcherOwnsVersionsDir(
   candidate: string,
 ): boolean {
   const relative = path.relative(versionsDir, path.resolve(candidate));
-  return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return relative.length > 0 && !hasLeadingParentSegment(relative) && !path.isAbsolute(relative);
 }
 
 /**
