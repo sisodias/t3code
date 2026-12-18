@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Starts SISO's update command as its own process.
+// oxlint-disable effecttsgo/node-builtin-import -- Starts SISO's update command as its own process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

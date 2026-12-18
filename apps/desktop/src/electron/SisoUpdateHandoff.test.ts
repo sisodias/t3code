@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Intercepts the spawn that starts SISO's update command.
+// oxlint-disable effecttsgo/node-builtin-import -- Intercepts the spawn that starts SISO's update command.
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -88,7 +88,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("SISO build upd
       const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
       yield* electronUpdater.setAutoDownload(true);
 
-      yield* electronUpdater.checkForUpdates;
+      yield* electronUpdater.checkForUpdates(false);
 
       assert.deepStrictEqual(started, [`${sisoUpdateCommand} trigger --offered ${offered}`]);
       assert.isFalse(autoUpdater.autoDownload, "a check must never download the stock update");
@@ -101,7 +101,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("SISO build upd
       yield* offer(false);
       const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
 
-      yield* electronUpdater.checkForUpdates;
+      yield* electronUpdater.checkForUpdates(false);
 
       assert.deepStrictEqual(started, []);
     }).pipe(Effect.scoped, Effect.provide(ElectronUpdater.layer)),
@@ -116,7 +116,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("SISO build upd
         (spy) => Effect.sync(() => spy.mockRestore()),
       );
       const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
-      yield* electronUpdater.checkForUpdates;
+      yield* electronUpdater.checkForUpdates(false);
 
       const exit = yield* Effect.exit(electronUpdater.downloadUpdate);
 
