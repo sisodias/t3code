@@ -152,6 +152,30 @@ export function resolveMessageDispatchIntent(
     : mode;
 }
 
+/**
+ * The active run when its provider turn has not started yet. A message sent now can be held for
+ * that turn (`steerWhenReadyRunId`) instead of waiting for the turn after it.
+ */
+export function runAwaitingItsTurn(
+  projection: OrchestrationV2ThreadProjection,
+): OrchestrationV2Run | undefined {
+  const run = projection.runs.findLast(isActiveRun);
+  if (
+    run === undefined ||
+    run.status === "waiting" ||
+    projection.providerTurns.some(
+      (turn) => turn.runAttemptId === run.activeAttemptId && turn.status !== "pending",
+    )
+  ) {
+    return undefined;
+  }
+  const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+  if (message !== undefined && isNativeMaintenanceCommand(message)) return undefined;
+  return providerTurnCapabilities(projection, run)?.supportsActiveSteering === false
+    ? undefined
+    : run;
+}
+
 /** A run that still owns the thread's provider turn. */
 export function isActiveRun(run: OrchestrationV2Run): boolean {
   return (
