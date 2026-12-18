@@ -32,7 +32,7 @@ moment, swaps the app itself, and rolls back if the new build does not come up.
     misc:focus_on_activate on, and T3 activates its window, which would open that special workspace over the screen).
     A keeper on Hyprland's event socket moves any later window of that app (a "could not start" window, a dialog)
     into hiding too and closes the hidden workspace if anything shows it.
- 5. Healthy within 120 s: a window owned by the new main process, /.well-known/t3/environment answers on T3's port,
+ 5. Healthy within 120 s (or, while the server reports a database migration on its 503, within migrate_s): a window owned by the new main process, /.well-known/t3/environment answers on T3's port,
     and that server is the new app's child running from the target AppImage (sha256 pinned below; both builds
     report the same serverVersion). Not healthy: switch.sh back, quit what came up, start the other build, check it.
     Only then is the final window shown: moved to the workspace the old window was on (focused if the old one was),
@@ -61,6 +61,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import closing, contextmanager
@@ -106,6 +107,9 @@ LIVE = {
     "quit_s": 60,
     "late_quit_s": 600,
     "health_s": 120,
+    # A build that migrates the database forward can never be rolled back (the old build refuses the newer schema),
+    # so while the server reports a running migration the switch keeps waiting, up to this cap.
+    "migrate_s": 6 * 3600,
     "poll_s": 5,
     "break_env": {},
 }
@@ -309,6 +313,22 @@ def server_info(port):
             return json.loads(reply.read())
     except (OSError, ValueError):
         return None
+
+
+def server_migration(port):
+    """The migration step a starting server reports on its 503 ({"status":"starting","migration":{...}}), else None."""
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/.well-known/t3/environment", timeout=3).close()
+    except urllib.error.HTTPError as reply:
+        try:
+            body = json.loads(reply.read())
+        except ValueError:
+            return None
+        if reply.code == 503 and body.get("status") == "starting" and isinstance(body.get("migration"), dict):
+            return body["migration"]
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def hypr_env():
@@ -612,7 +632,7 @@ def health(cfg, which):
 
 
 def wait_healthy(cfg, log, which, began):
-    last, window_at = None, None
+    last, window_at, last_step, migrated_at = None, None, None, None
     while True:
         ok, summary, window = health(cfg, which)
         elapsed = time.monotonic() - began
@@ -625,7 +645,18 @@ def wait_healthy(cfg, log, which, began):
         if summary != last:
             log("health", f"{which} at {elapsed:.0f} s: {summary}")
             last = summary
-        if elapsed >= cfg["health_s"]:
+        if elapsed - (migrated_at or 0) >= cfg["health_s"]:
+            step = server_migration(cfg["port"])
+            if step is not None and elapsed < cfg["migrate_s"]:
+                # The server still has to boot after the last step: a fresh health_s from the last migration seen.
+                migrated_at = elapsed
+                said = f"migration {step.get('current')} of {step.get('total')}{' (long)' if step.get('long') else ''}"
+                if said != last_step:
+                    log("health", f"{which}: migrating the database at {elapsed:.0f} s, {said}; waiting (no rollback "
+                                  f"once the schema moved forward), up to {cfg['migrate_s']} s")
+                    last_step = said
+                time.sleep(10)
+                continue
             log("health", f"{which}: not healthy within {cfg['health_s']} s: {summary}")
             return False, elapsed, window_at
         time.sleep(2)
