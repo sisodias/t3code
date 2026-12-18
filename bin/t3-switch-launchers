@@ -1,5 +1,6 @@
 #!/bin/sh
-# Points the T3 Code launchers (both app menu entries and the Touch Bar key) at one AppImage.
+# Points the T3 Code launchers (both app menu entries, the Touch Bar key and the `t3` command that
+# agents and these scripts call) at one AppImage.
 #   t3-switch-launchers /abs/path/to/T3-Code.AppImage
 #   t3-switch-launchers noqueue|stock|livebg      the 17 Nov 2026 builds, by name
 # Every T3 AppImage path under ~/.local/share/t3code in those files becomes the target, and
@@ -19,12 +20,15 @@ case "$to" in *[[:space:]\|]*) echo "unsupported path (space or |): $to" >&2; ex
 for f in \
   "$HOME/.local/share/applications/t3code.desktop" \
   "$HOME/.local/share/applications/com.t3tools.T3Code.desktop" \
-  "$HOME/.config/hypr/bindings.lua"; do
+  "$HOME/.config/hypr/bindings.lua" \
+  "$HOME/.t3/bin/t3"; do
   [ -f "$f" ] || continue
   for from in $(grep -oE "$t3/[^\"' ]+\.AppImage" "$f" | sort -u); do
     [ "$from" = "$to" ] && continue
     cp -p "$f" "$f.pre-switch"
     sed -i "s|$(printf '%s' "$from" | sed 's/[.[\*^$]/\\&/g')|$to|g" "$f"
+    # The t3 command also names the build's pre-extracted copy, which must move with it.
+    sed -i "s|$(printf '%s' "${from%/*}/squashfs-root" | sed 's/[.[\*^$]/\\&/g')|${to%/*}/squashfs-root|g" "$f"
     echo "now $to: $f (was $from)"
   done
 done
