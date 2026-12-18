@@ -846,81 +846,65 @@ describe("IdleCompactionService", () => {
       yield* TestClock.setTime(NOW_MS);
       const codexInstance = ProviderInstanceId.make("codex");
       const codexSelection = { instanceId: codexInstance, model: "gpt-5.4" };
-      const base = records({ usedTokens: 141_000 });
-      const data: OrchestrationV2ThreadProjection = {
-        ...base,
-        thread: {
-          ...base.thread,
-          providerInstanceId: codexInstance,
-          modelSelection: codexSelection,
-        },
-        runs: base.runs.map((run) => ({
-          ...run,
-          providerInstanceId: codexInstance,
-          modelSelection: codexSelection,
-        })),
-        providerThreads: base.providerThreads.map((pt) => ({
-          ...pt,
-          driver: ProviderDriverKind.make("codex"),
-          providerInstanceId: codexInstance,
-        })),
-        attempts: [],
-        nodes: [],
-        subagents: [],
-        providerSessions: [],
-        plans: [],
-        checkpointScopes: [],
-        checkpoints: [],
-        contextHandoffs: [],
-        visibleTurnItems: [],
-        updatedAt: at(),
+      const data = records({ usedTokens: 141_000 });
+      data.thread = {
+        ...data.thread,
+        providerInstanceId: codexInstance,
+        modelSelection: codexSelection,
       };
+      data.runs = data.runs.map((run) => ({
+        ...run,
+        providerInstanceId: codexInstance,
+        modelSelection: codexSelection,
+      }));
+      data.providerThreads = data.providerThreads.map((providerThread) => ({
+        ...providerThread,
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: codexInstance,
+      }));
       const dispatched: Array<string> = [];
-      const streamDone = yield* Deferred.make<void>();
-      const dependencies = Layer.mergeAll(
-        Layer.mock(Orchestrator.OrchestratorV2)({
-          streamDomainEvents: Stream.make({
-            id: EventId.make("codex-idle-completed"),
-            type: "run.updated",
-            threadId,
-            runId,
-            occurredAt: at(),
-            payload: data.runs[0]!,
-          }).pipe(Stream.ensuring(Deferred.succeed(streamDone, undefined))),
-          dispatch: (command) =>
-            Effect.sync(() => {
-              dispatched.push(command.commandId);
-              return { sequence: 1, storedEvents: [] };
-            }),
-        }),
-        Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getThread: () => Effect.succeed(data.thread),
-          getThreadRecords: () => Effect.succeed(data),
-          getMessagesById: () => Effect.succeed(new Map()),
-        }),
-        Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed({
-            ...DEFAULT_SERVER_SETTINGS,
-            idleCompaction: "beforeCacheExpires",
-            providerInstances: {
-              [codexInstance]: {
-                driver: ProviderDriverKind.make("codex"),
-                enabled: true,
-                config: {},
-              },
+      const dispatchedSignal = yield* Deferred.make<void>();
+      const runtimeLayer = makeIdleCompactionRuntime({
+        settings: {
+          idleCompaction: "beforeCacheExpires",
+          providerInstances: {
+            [codexInstance]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: {},
             },
-          }),
-        }),
-        noScheduledTasks,
-      );
+          },
+        },
+        onDispatch: (commandId) => {
+          dispatched.push(commandId);
+          Deferred.doneUnsafe(dispatchedSignal, Effect.void);
+        },
+      });
       yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "codex-idle") });
         const service = yield* IdleCompactionService.make;
         yield* service.start();
-        yield* Deferred.await(streamDone);
+        yield* Effect.yieldNow;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("codex-idle-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            },
+          ],
+        });
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
         yield* TestClock.adjust(9 * MINUTE_MS);
         expect(dispatched).toEqual([]);
         yield* TestClock.adjust(1 * MINUTE_MS);
-      }).pipe(Effect.provide(dependencies));
+        yield* Deferred.await(dispatchedSignal);
+      }).pipe(Effect.provide(runtimeLayer));
       expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-1"]);
     }),
   );
