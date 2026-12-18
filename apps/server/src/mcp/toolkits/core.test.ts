@@ -49,6 +49,7 @@ import * as ThreadManagement from "../../orchestration-v2/ThreadManagementServic
 import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as ThreadWorkspaceService from "../../project/ThreadWorkspaceService.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -113,6 +114,7 @@ interface CoreSupportOptions {
   readonly adapterRegistry?: Layer.Layer<ProviderAdapterRegistry.ProviderAdapterRegistryV2>;
   readonly prefix?: string;
   readonly seedThreads?: ReadonlyArray<OrchestrationV2ThreadShell>;
+  readonly workspace?: Partial<ThreadWorkspaceService.ThreadWorkspaceService["Service"]>;
   readonly wrapThreads?: (
     real: ThreadManagement.ThreadManagementService["Service"],
   ) => Partial<ThreadManagement.ThreadManagementService["Service"]>;
@@ -217,6 +219,10 @@ const layerCoreSupport = (options: CoreSupportOptions = {}) => {
 
 const layerThreadServer = (options: CoreSupportOptions = {}) =>
   McpHttpServer.layerThreadToolkit.pipe(
+    Layer.provide(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- SISO patch: t3_thread_move's tests check the folder choice and refusal mapping without a real git workspace.
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)(options.workspace ?? {}),
+    ),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(layerCoreSupport(options)),
   );
@@ -246,6 +252,75 @@ it.effect("checks capability through the production registration", () =>
   }).pipe(
     Effect.provide(
       layerThreadServer({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
+    ),
+  ),
+);
+
+it.effect("t3_thread_move keeps the thread's folder unless asked for the project root", () => {
+  const moves: Array<unknown> = [];
+  const destination = ProjectId.make("project:move-destination");
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const move = (args: Record<string, unknown>) =>
+      server
+        .callTool({
+          name: "t3_thread_move",
+          arguments: { threadId, projectId: destination, ...args },
+        })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect((yield* move({})).structuredContent).toEqual({ projectId: destination, cwd: "/kept" });
+    yield* move({ folder: "project_root" });
+    expect(moves).toEqual([
+      { type: "project", projectId: destination, keepFolder: true },
+      { type: "project", projectId: destination, keepFolder: false },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+        workspace: {
+          moveWorkspace: ({ target }) => {
+            moves.push(target);
+            return Effect.succeed({ projectId: destination, cwd: "/kept" });
+          },
+        },
+      }),
+    ),
+  );
+});
+
+it.effect("t3_thread_move reports a refusal in the menu's words", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const result = yield* server
+      .callTool({
+        name: "t3_thread_move",
+        arguments: { threadId, projectId: ProjectId.make("project:busy") },
+      })
+      .pipe(
+        Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+        Effect.provideService(McpSchema.McpServerClient, client),
+      );
+    expect(declaredFailure(result)).toMatchObject({
+      code: "invalid_request",
+      message: "Finish or stop the thread's current work before moving it.",
+    });
+  }).pipe(
+    Effect.provide(
+      layerThreadServer({
+        seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)],
+        workspace: {
+          moveWorkspace: () =>
+            Effect.fail(
+              new ThreadWorkspaceService.ThreadWorkspaceError({
+                reason: "Finish or stop the thread's current work before moving it.",
+              }),
+            ),
+        },
+      }),
     ),
   ),
 );

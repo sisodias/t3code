@@ -324,7 +324,23 @@ const make = Effect.gen(function* () {
         return { projectId, cwd: repaired.workspaceRoot };
       }
       let worktreePath: string | null = null;
-      if (directoryTarget?.type === "directory") {
+      if (target.type === "project" && target.keepFolder === true) {
+        const current =
+          thread.worktreePath ??
+          (thread.projectId === projectId
+            ? project.workspaceRoot
+            : Option.getOrUndefined(
+                yield* projects
+                  .getById(thread.projectId)
+                  .pipe(Effect.mapError(fail("Could not read the thread's current project."))),
+              )?.workspaceRoot);
+        if (current === undefined) {
+          return yield* new ThreadWorkspaceError({
+            reason: "Could not find the thread's current folder.",
+          });
+        }
+        worktreePath = current === project.workspaceRoot ? null : current;
+      } else if (directoryTarget?.type === "directory") {
         worktreePath = yield* fileSystem
           .realPath(directoryTarget.path)
           .pipe(
