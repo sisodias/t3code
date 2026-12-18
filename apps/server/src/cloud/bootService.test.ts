@@ -1224,6 +1224,30 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
+  it.effect("starts under the SISO Agents app when this Mac has it", () =>
+    Effect.gen(function* () {
+      const { service, makeService, fs, home, baseDir } = yield* makeHarness("darwin");
+      const path = yield* Path.Path;
+      const app = path.join(home, "Applications", "SISO Agents.app", "Contents", "MacOS");
+      yield* fs.makeDirectory(app, { recursive: true });
+      yield* fs.writeFileString(path.join(app, "SISO Agents"), "");
+      yield* service.install();
+
+      const withApp = yield* makeService("/usr/local/bin:/usr/bin:/bin");
+      const plan = yield* withApp.install();
+      const unit = yield* fs.readFileString(plan.unitPath);
+      const launcher = path.join(baseDir, "runtime", "launcher", "t3");
+      expect(unit).toMatch(
+        /<array>\s*<string>[^<]*\/Applications\/SISO Agents\.app\/Contents\/MacOS\/SISO Agents<\/string>/,
+      );
+      expect(unit).toContain(
+        `    <string>${launcher}</string>\n    <string>__service-launcher</string>`,
+      );
+      expect(BootService.bootServiceProgramOf(unit)).toBe(launcher);
+      expect((yield* withApp.status).current).toBe(true);
+    }),
+  );
+
   // regression: #17532
   it.effect("puts the runtime an update installs on the launch agent PATH", () =>
     Effect.gen(function* () {

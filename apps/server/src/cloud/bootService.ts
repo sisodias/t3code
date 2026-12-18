@@ -321,6 +321,14 @@ const defaultSystemdUnitDir = (path: Path.Path, homeDir: string, xdgConfigHome: 
 const scheduledTaskPath = (path: Path.Path, localAppData: string) =>
   path.join(localAppData, "t3code", BOOT_SERVICE_TASK_FILE);
 
+/**
+ * SISO-only. macOS asks about files and folders in the name of the program launchd started. It ties
+ * the answer to that program's exact contents when, like our builds, it has no Apple certificate, so
+ * every new build would ask again. This app never changes: it starts its arguments and passes signals
+ * on, so an answer given to it lasts. `agents/harness/bin/siso-agents-app` in sisodias/siso builds it.
+ */
+const SISO_AGENTS_APP = ["Applications", "SISO Agents.app", "Contents", "MacOS", "SISO Agents"];
+
 const launchdPlistPath = (path: Path.Path, homeDir: string) =>
   path.join(homeDir, "Library", "LaunchAgents", BOOT_SERVICE_PLIST_FILE);
 
@@ -1050,6 +1058,13 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     });
   });
   const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
+  const agentsApp =
+    platform === "darwin"
+      ? yield* Effect.filter(
+          [path.join("/", ...SISO_AGENTS_APP), path.join(homeDir, ...SISO_AGENTS_APP)],
+          (app) => fs.exists(app).pipe(Effect.orElseSucceed(() => false)),
+        )
+      : [];
   const resolveTarget = (systemdUnitDir: string | undefined) => {
     const manager = selectBootServiceManager({
       platform,
@@ -1084,7 +1099,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
             sentinelPath: path.join(launcherDir, path.basename(runtimePaths.sentinelPath)),
           };
     const plan: BootServicePlan = {
-      program: [launcherPaths.entryPath, "__service-launcher"],
+      program: [...agentsApp.slice(0, 1), launcherPaths.entryPath, "__service-launcher"],
       baseDir: input.baseDir,
       logPath,
       unitPath,
