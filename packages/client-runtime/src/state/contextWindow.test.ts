@@ -186,21 +186,35 @@ function sendInput(
 
 describe("compactBeforeSendTokens", () => {
   it.each([
-    { name: "a stale Claude thread over 200K", expected: true },
-    { name: "within the fallback TTL", now: "2026-10-30T15:23:02.000Z", expected: false },
-    { name: "under 200K", usedTokens: 150_000, expected: false },
-    { name: "with idle compaction off", settings: { idleCompaction: "off" }, expected: false },
-    { name: "on a Codex thread", source: codex, selected: codex, expected: false },
+    { name: "a stale Claude thread over 120K", expected: 293_611 },
+    { name: "a stale Claude thread at 141K", usedTokens: 141_000, expected: 141_000 },
+    { name: "within the fallback TTL", now: "2026-10-30T15:23:02.000Z", expected: null },
+    { name: "under 120K", usedTokens: 119_999, expected: null },
+    { name: "with idle compaction off", settings: { idleCompaction: "off" }, expected: null },
+    {
+      name: "on a stale Codex thread over 120K",
+      source: codex,
+      selected: codex,
+      usedTokens: 141_000,
+      expected: 141_000,
+    },
+    {
+      name: "on a recent Codex thread within the fallback TTL",
+      source: codex,
+      selected: codex,
+      now: "2026-10-30T15:00:00.000Z",
+      expected: null,
+    },
     {
       name: "after Claude's resume dialog was answered Don't ask again",
       dismissed: true,
-      expected: false,
+      expected: null,
     },
-    { name: "while the thread is working", threadIdle: false, expected: false },
-    { name: "after the turn that filled it was rewound", rewound: true, expected: false },
+    { name: "while the thread is working", threadIdle: false, expected: null },
+    { name: "after the turn that filled it was rewound", rewound: true, expected: null },
   ] as const)("$name", ({ name: _name, expected, ...overrides }) => {
     expect(compactBeforeSendTokens(sendInput(overrides as Parameters<typeof sendInput>[0]))).toBe(
-      expected ? 293_611 : null,
+      expected,
     );
   });
 });

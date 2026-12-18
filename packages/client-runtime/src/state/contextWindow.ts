@@ -284,7 +284,7 @@ export function resumeCompactionAvailableAtMs(input: {
   readonly promptCacheTtlMs?: number | undefined;
 }): number | null {
   if (
-    input.provider !== "claudeAgent" ||
+    (input.provider !== "claudeAgent" && input.provider !== "codex") ||
     (input.usedTokens ?? 0) < COMPACTION_SUGGESTION_MIN_TOKENS
   ) {
     return null;

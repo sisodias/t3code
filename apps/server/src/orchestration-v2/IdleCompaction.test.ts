@@ -287,15 +287,18 @@ function makeIdleCompactionRuntime(input: {
 }
 
 describe("idleCompactionWindow", () => {
-  it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
+  it("skips small contexts, unknown Claude expiry, unsupported providers, switched threads or models, compactions, and side chats", () => {
     const cache = { cacheExpiresInMs: 60 * MINUTE_MS };
-    expect(idleCompactionWindow(records({ ...cache, usedTokens: 199_999 }), NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 119_999 }), NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(records({ ...cache, usedTokens: 120_000 }), NOW_MS)?.runId).toBe(
+      runId,
+    );
     expect(idleCompactionWindow(records(), NOW_MS)).toBeNull();
-    const codex = records(cache);
-    codex.providerThreads = [
-      { ...codex.providerThreads[0]!, driver: ProviderDriverKind.make("codex") },
+    const antigravity = records(cache);
+    antigravity.providerThreads = [
+      { ...antigravity.providerThreads[0]!, driver: ProviderDriverKind.make("antigravity") },
     ];
-    expect(idleCompactionWindow(codex, NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(antigravity, NOW_MS)).toBeNull();
     const switched = records(cache);
     switched.thread = { ...switched.thread, providerInstanceId: ProviderInstanceId.make("codex") };
     expect(idleCompactionWindow(switched, NOW_MS)).toBeNull();
@@ -335,6 +338,30 @@ describe("idleCompactionWindow", () => {
     };
     expect(idleCompactionWindow(sideChat, NOW_MS)).toBeNull();
   });
+
+  it("schedules Codex idle compaction after 10 minutes without requiring a prompt cache TTL", () => {
+    const codexInstance = ProviderInstanceId.make("codex");
+    const makeCodex = (usedTokens: number) => {
+      const base = records({ usedTokens });
+      return {
+        ...base,
+        thread: { ...base.thread, providerInstanceId: codexInstance },
+        runs: base.runs.map((run) => ({ ...run, providerInstanceId: codexInstance })),
+        providerThreads: base.providerThreads.map((pt) => ({
+          ...pt,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: codexInstance,
+        })),
+      };
+    };
+    expect(idleCompactionWindow(makeCodex(119_999), NOW_MS)).toBeNull();
+    expect(idleCompactionWindow(makeCodex(141_000), NOW_MS)).toEqual({
+      runId,
+      startMs: NOW_MS + 10 * MINUTE_MS,
+      endMs: NOW_MS + 60 * MINUTE_MS,
+    });
+    expect(idleCompactionWindow(makeCodex(141_000), NOW_MS + 60 * MINUTE_MS)).toBeNull();
+  });
 });
 
 describe("IdleCompactionService", () => {
@@ -343,7 +370,7 @@ describe("IdleCompactionService", () => {
     { mode: "beforeCacheExpires", reads: 1 },
     { mode: "beforeCacheExpires", override: "off", reads: 0 },
     { mode: "beforeCacheExpires", projectDisabled: true, reads: 0 },
-    { mode: "beforeCacheExpires", driver: "codex", instance: "codex", reads: 0 },
+    { mode: "beforeCacheExpires", driver: "antigravity", instance: "antigravity", reads: 0 },
     { mode: "beforeCacheExpires", unconfigured: true, reads: 1 },
   ] as const)(
     "loads history only for eligible idle compaction: $mode/$override/$projectDisabled/$instance/$unconfigured",
@@ -811,6 +838,74 @@ describe("IdleCompactionService", () => {
         if (test.label === "snoozed") expect(after.thread.snoozedUntil).not.toBeNull();
         else expect(after.thread.settledOverride).toBe("settled");
       }).pipe(Effect.provide(runtimeLayer));
+    }),
+  );
+
+  it.effect("compacts an idle Codex thread at 141K tokens after 10 minutes without cache TTL", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_MS);
+      const codexInstance = ProviderInstanceId.make("codex");
+      const codexSelection = { instanceId: codexInstance, model: "gpt-5.4" };
+      const data = records({ usedTokens: 141_000 });
+      data.thread = {
+        ...data.thread,
+        providerInstanceId: codexInstance,
+        modelSelection: codexSelection,
+      };
+      data.runs = data.runs.map((run) => ({
+        ...run,
+        providerInstanceId: codexInstance,
+        modelSelection: codexSelection,
+      }));
+      data.providerThreads = data.providerThreads.map((providerThread) => ({
+        ...providerThread,
+        driver: ProviderDriverKind.make("codex"),
+        providerInstanceId: codexInstance,
+      }));
+      const dispatched: Array<string> = [];
+      const dispatchedSignal = yield* Deferred.make<void>();
+      const runtimeLayer = makeIdleCompactionRuntime({
+        settings: {
+          idleCompaction: "beforeCacheExpires",
+          providerInstances: {
+            [codexInstance]: {
+              driver: ProviderDriverKind.make("codex"),
+              enabled: true,
+              config: {},
+            },
+          },
+        },
+        onDispatch: (commandId) => {
+          dispatched.push(commandId);
+          Deferred.doneUnsafe(dispatchedSignal, Effect.void);
+        },
+      });
+      yield* Effect.gen(function* () {
+        const sink = yield* EventSink.EventSinkV2;
+        yield* sink.write({ events: seedEventsFromRecords(data, "codex-idle") });
+        const service = yield* IdleCompactionService.make;
+        yield* service.start();
+        yield* Effect.yieldNow;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("codex-idle-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            },
+          ],
+        });
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust(9 * MINUTE_MS);
+        expect(dispatched).toEqual([]);
+        yield* TestClock.adjust(1 * MINUTE_MS);
+        yield* Deferred.await(dispatchedSignal);
+      }).pipe(Effect.provide(runtimeLayer));
+      expect(dispatched).toEqual(["server:idle-compact:idle-thread:run-1"]);
     }),
   );
 });
