@@ -35,6 +35,11 @@ export function isExplicitRelativePath(value: string): boolean {
   );
 }
 
+/** Whether a normalized relative path escapes its root via a leading `..` segment (not filenames like `..odd.css`). */
+export function hasLeadingParentSegment(value: string): boolean {
+  return value === ".." || value.startsWith("../") || value.startsWith("..\\");
+}
+
 function isRootPath(value: string): boolean {
   // Bare C: means the current directory on C, not its root; require the drive separator.
   return value === "/" || value === "\\" || /^[a-zA-Z]:[/\\]$/.test(value);

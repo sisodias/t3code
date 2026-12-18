@@ -7,6 +7,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 import {
   injectMcpAppCookieBootstrap,
   injectMcpAppDocumentBootstrap,
@@ -950,9 +951,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     const staticRoot = path.resolve(staticDir);
     const staticRequestPath = url.value.pathname === "/" ? "/index.html" : url.value.pathname;
     const rawStaticRelativePath = staticRequestPath.replace(/^[/\\]+/, "");
-    const hasRawLeadingParentSegment = rawStaticRelativePath.startsWith("..");
+    const hasRawLeadingParentSegment = hasLeadingParentSegment(rawStaticRelativePath);
     const staticRelativePath = path.normalize(rawStaticRelativePath).replace(/^[/\\]+/, "");
-    const hasPathTraversalSegment = staticRelativePath.startsWith("..");
+    const hasPathTraversalSegment = hasLeadingParentSegment(staticRelativePath);
     if (
       staticRelativePath.length === 0 ||
       hasRawLeadingParentSegment ||

@@ -2044,4 +2044,69 @@ describe("AssetAccess", () => {
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "serves in-root workspace assets whose names start with .. while still blocking parent traversal",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const clock = yield* Clock.Clock;
+          const shared = yield* Layer.build(
+            Layer.mergeAll(
+              layerTest,
+              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
+              Layer.succeed(Clock.Clock, clock),
+            ),
+          );
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const workspaceRoot = yield* fs.makeTempDirectoryScoped({
+            prefix: "t3-asset-dotdot-",
+          });
+          const oddDir = path.join(workspaceRoot, "..cache");
+          yield* fs.makeDirectory(oddDir, { recursive: true });
+          yield* fs.writeFileString(
+            path.join(oddDir, "index.html"),
+            '<!doctype html><link rel="stylesheet" href="styles.css"><h1>Odd</h1>',
+          );
+          yield* fs.writeFileString(path.join(oddDir, "styles.css"), "body{color:green}");
+          yield* fs.writeFileString(path.join(workspaceRoot, "outside.css"), "body{color:red}");
+
+          const oddIssued = yield* issueAssetUrl({
+            resource: {
+              _tag: "workspace-file",
+              threadId: ThreadId.make("thread-dotdot"),
+              path: "..cache/index.html",
+            },
+            workspaceRoot,
+          }).pipe(Effect.provide(shared));
+
+          const { handler, dispose } = HttpRouter.toWebHandler(
+            layerAssetRoute.pipe(Layer.provideMerge(Layer.succeedContext(shared))),
+            { disableLogger: true },
+          );
+          yield* Effect.addFinalizer(() => Effect.promise(dispose));
+
+          const oddHtmlRes = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${oddIssued.relativeUrl}`)),
+          );
+          expect(oddHtmlRes.status).toBe(200);
+          expect(yield* Effect.promise(() => oddHtmlRes.text())).toContain("<h1>Odd</h1>");
+
+          const oddCssUrl = new URL(
+            "styles.css",
+            `http://localhost${oddIssued.relativeUrl}`,
+          ).toString();
+          const oddCssRes = yield* Effect.promise(() => handler(new Request(oddCssUrl)));
+          expect(oddCssRes.status).toBe(200);
+          expect(yield* Effect.promise(() => oddCssRes.text())).toBe("body{color:green}");
+
+          const traversalUrl = `${oddIssued.relativeUrl.slice(0, oddIssued.relativeUrl.lastIndexOf("/") + 1)}..%2Foutside.css`;
+          const traversalRes = yield* Effect.promise(() =>
+            handler(new Request(`http://localhost${traversalUrl}`)),
+          );
+          expect(traversalRes.status).toBe(404);
+        }),
+      ).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

@@ -337,6 +337,9 @@ export const layer = HttpApiBuilder.group(
           function* (args) {
             yield* annotateEnvironmentRequest(args.endpoint.identifier);
             const request = yield* HttpServerRequest.HttpServerRequest;
+            if (!(yield* serverAuth.isBrowserOriginAllowed(request))) {
+              return yield* failEnvironmentAuthInvalid("invalid_credential");
+            }
             const previousCredential = EnvironmentAuth.selectRequestCredential(
               request,
               sessions.cookieName,

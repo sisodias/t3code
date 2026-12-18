@@ -188,6 +188,120 @@ it.effect("sets the selected browser session cookies through the HTTP route", ()
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
+it.effect(
+  "rejects cross-origin browser session creation without revoking the existing cookie",
+  () =>
+    Effect.gen(function* () {
+      const random = yield* SecureRandom.SecureRandom;
+      const unusedSecretStore = ServerSecretStore.ServerSecretStore.of({
+        get: () => Effect.succeedNone,
+        set: () => Effect.void,
+        create: () => Effect.void,
+        getOrCreateRandom: () => Effect.die("Not used by these routes."),
+        remove: () => Effect.void,
+      });
+      const requestContext = Context.make(SecureRandom.SecureRandom, random).pipe(
+        Context.add(ServerSecretStore.ServerSecretStore, unusedSecretStore),
+      );
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => HttpRouter.toWebHandler(layerRoutes, { disableLogger: true })),
+        (environment) =>
+          Effect.promise(async () => {
+            const devResponse = await environment.handler(
+              postJson("/api/auth/browser-session", { credential: DEV_TOKEN }),
+              requestContext,
+            );
+            expect(devResponse.status).toBe(200);
+            const devCookieHeader =
+              devResponse.headers
+                .getSetCookie()
+                .find((cookie) => cookie.startsWith("t3_dev_session_"))
+                ?.split(";", 1)[0] ?? "";
+
+            const issuePairing = async () => {
+              const response = await environment.handler(
+                postJson("/api/auth/pairing-token", {}, { cookie: devCookieHeader }),
+                requestContext,
+              );
+              expect(response.status).toBe(200);
+              return ((await response.json()) as { credential: string }).credential;
+            };
+
+            const firstPairing = await issuePairing();
+            const initialSession = await environment.handler(
+              postJson("/api/auth/browser-session", { credential: firstPairing }),
+              requestContext,
+            );
+            expect(initialSession.status).toBe(200);
+            const existingCookieHeader =
+              initialSession.headers
+                .getSetCookie()
+                .find((cookie) => cookie.startsWith("t3_session_"))
+                ?.split(";", 1)[0] ?? "";
+            expect(existingCookieHeader).toMatch(/^t3_session_/);
+
+            const replacementPairing = await issuePairing();
+            for (const origin of ["https://evil.example", "http://127.0.0.1:8080", "null"]) {
+              const rejected = await environment.handler(
+                postJson(
+                  "/api/auth/browser-session",
+                  { credential: replacementPairing },
+                  { cookie: existingCookieHeader, origin },
+                ),
+                requestContext,
+              );
+              expect(rejected.status).toBe(401);
+              expect(await rejected.json()).toMatchObject({
+                code: "auth_invalid",
+                reason: "invalid_credential",
+              });
+              expect(rejected.headers.getSetCookie()).toEqual([]);
+            }
+
+            const stillAuthenticated = await environment.handler(
+              new Request("http://127.0.0.1/api/auth/session", {
+                headers: { cookie: existingCookieHeader },
+              }),
+              requestContext,
+            );
+            expect(stillAuthenticated.status).toBe(200);
+            expect(await stillAuthenticated.json()).toMatchObject({ authenticated: true });
+
+            const trustedOriginResponse = await environment.handler(
+              postJson(
+                "/api/auth/browser-session",
+                { credential: replacementPairing },
+                { cookie: existingCookieHeader, origin: "http://127.0.0.1:5173" },
+              ),
+              requestContext,
+            );
+            expect(trustedOriginResponse.status).toBe(200);
+            const trustedCookieHeader =
+              trustedOriginResponse.headers
+                .getSetCookie()
+                .find((cookie) => cookie.startsWith("t3_session_"))
+                ?.split(";", 1)[0] ?? "";
+
+            const sameOriginPairing = await issuePairing();
+            const sameOriginResponse = await environment.handler(
+              postJson(
+                "/api/auth/browser-session",
+                { credential: sameOriginPairing },
+                {
+                  cookie: trustedCookieHeader,
+                  host: "127.0.0.1",
+                  origin: "http://127.0.0.1",
+                },
+              ),
+              requestContext,
+            );
+            expect(sameOriginResponse.status).toBe(200);
+          }),
+        (environment) => Effect.promise(() => environment.dispose()),
+      );
+    }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
+
 // The web handler runs on its own runtime, so proofs need wall-clock time.
 it.live("checks token-endpoint DPoP proofs without writing replay state", () =>
   Effect.gen(function* () {

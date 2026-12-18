@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- pure synchronous path containment helpers with no Effect context to yield Path from
 import * as NodePath from "node:path";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 
 export function extractedTextPath(path: string) {
   // Keep the sidecar under <attachment id>.<extension>.txt for the pending-upload sweep.
@@ -14,7 +15,7 @@ export function attachmentStoragePaths(path: string) {
 
 export function normalizeAttachmentRelativePath(rawRelativePath: string): string | null {
   const normalized = NodePath.normalize(rawRelativePath).replace(/^[/\\]+/, "");
-  if (normalized.length === 0 || normalized.startsWith("..") || normalized.includes("\0")) {
+  if (normalized.length === 0 || hasLeadingParentSegment(normalized) || normalized.includes("\0")) {
     return null;
   }
   return normalized.replace(/\\/g, "/");

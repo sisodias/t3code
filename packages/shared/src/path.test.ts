@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  hasLeadingParentSegment,
   workspaceRelativeFilePath,
   newProjectFolderName,
   resolvePastedPath,
@@ -74,5 +75,20 @@ describe("workspaceRelativeFilePath", () => {
     ["\\\\SERVER\\Share\\Repo\\src\\main.ts", "\\\\server\\share\\repo", "src/main.ts"],
   ])("relates %s to %s", (path, workspaceRoot, relativePath) => {
     expect(workspaceRelativeFilePath(path, workspaceRoot)).toBe(relativePath);
+  });
+});
+
+describe("hasLeadingParentSegment", () => {
+  it.each([
+    ["..", true],
+    ["../secret", true],
+    ["..\\secret", true],
+    ["..odd.css", false],
+    ["..cache/app.js", false],
+    ["a/../b", false],
+    [".", false],
+    ["", false],
+  ])("classifies %s as %s", (value, expected) => {
+    expect(hasLeadingParentSegment(value)).toBe(expected);
   });
 });
