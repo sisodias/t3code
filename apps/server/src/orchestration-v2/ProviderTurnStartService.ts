@@ -1828,7 +1828,7 @@ export const layer: Layer.Layer<
       const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
       const followUp = resumeSource ?? run;
       const opensThread =
-        followUp.ordinal === 1 &&
+        (followUp.ordinal === 1 || followUp.freshContext === true) &&
         !projection.attempts.some(
           (candidate) => candidate.runId === followUp.id && candidate.reason === "steering_restart",
         );
