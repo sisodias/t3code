@@ -12,6 +12,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { hasLeadingParentSegment } from "@t3tools/shared/path";
 
 import {
   CLI_RELEASE_CHECKSUMS_FILE,
@@ -730,7 +731,7 @@ export function launcherOwnsVersionsDir(
   candidate: string,
 ): boolean {
   const relative = path.relative(versionsDir, path.resolve(candidate));
-  return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative);
+  return relative.length > 0 && !hasLeadingParentSegment(relative) && !path.isAbsolute(relative);
 }
 
 /**
