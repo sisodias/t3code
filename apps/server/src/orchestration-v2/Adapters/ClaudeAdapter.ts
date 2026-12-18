@@ -162,6 +162,7 @@ import {
   type ThreadId,
   resolveIdleCompaction,
   isDelegatedAppThread,
+  DELEGATED_INPUT_DENIAL,
 } from "@t3tools/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -14506,6 +14507,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               message: "Claude V2 adapter has no active turn for this tool request.",
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
+          }
+
+          if (toolName === "AskUserQuestion" && isDelegatedAppThread(context.input.appThread)) {
+            return { behavior: "deny", message: DELEGATED_INPUT_DENIAL } satisfies PermissionResult;
           }
 
           const nativeRequestId = callbackOptions.toolUseID;
