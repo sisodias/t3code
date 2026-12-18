@@ -5,6 +5,30 @@ import {
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
 } from "./orchestrationV2.ts";
+import {
+  RoomServiceError,
+  RoomSnapshot,
+  RoomStreamEvent,
+  RoomsAddMemberInput,
+  RoomsApproveProposalInput,
+  RoomsArchiveInput,
+  RoomsFeedLeadInput,
+  RoomsFeedLeadResult,
+  RoomsForThreadInput,
+  RoomsForThreadResult,
+  RoomsGetInput,
+  RoomsListInput,
+  RoomsListResult,
+  RoomsPostMessageInput,
+  RoomsPostMessageResult,
+  RoomsPromoteThreadInput,
+  RoomsRemoveMemberInput,
+  RoomsStopInput,
+  RoomsStopResult,
+  RoomsSubscribeInput,
+  RoomsUpdateInput,
+  RoomsUpdateMemberInput,
+} from "./room.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   AgentMcpServers,
@@ -816,6 +840,22 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  // Multi-agent rooms (glass-wall group chat)
+  roomsList: "rooms.list",
+  roomsGet: "rooms.get",
+  roomsForThread: "rooms.forThread",
+  roomsSubscribe: "rooms.subscribe",
+  roomsPromoteThread: "rooms.promoteThread",
+  roomsAddMember: "rooms.addMember",
+  roomsUpdateMember: "rooms.updateMember",
+  roomsRemoveMember: "rooms.removeMember",
+  roomsUpdate: "rooms.update",
+  roomsPostMessage: "rooms.postMessage",
+  roomsFeedLead: "rooms.feedLead",
+  roomsApproveProposal: "rooms.approveProposal",
+  roomsStop: "rooms.stop",
+  roomsArchive: "rooms.archive",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2770,6 +2810,93 @@ const WsSubscribeResourceTelemetryRpc = Rpc.make(WS_METHODS.subscribeResourceTel
   stream: true,
 });
 
+const RoomRpcError = Schema.Union([RoomServiceError, EnvironmentAuthorizationError]);
+
+const WsRoomsListRpc = Rpc.make(WS_METHODS.roomsList, {
+  payload: RoomsListInput,
+  success: RoomsListResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsGetRpc = Rpc.make(WS_METHODS.roomsGet, {
+  payload: RoomsGetInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsForThreadRpc = Rpc.make(WS_METHODS.roomsForThread, {
+  payload: RoomsForThreadInput,
+  success: RoomsForThreadResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsSubscribeRpc = Rpc.make(WS_METHODS.roomsSubscribe, {
+  payload: RoomsSubscribeInput,
+  success: RoomStreamEvent,
+  error: RoomRpcError,
+  stream: true,
+});
+
+const WsRoomsPromoteThreadRpc = Rpc.make(WS_METHODS.roomsPromoteThread, {
+  payload: RoomsPromoteThreadInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsAddMemberRpc = Rpc.make(WS_METHODS.roomsAddMember, {
+  payload: RoomsAddMemberInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsUpdateMemberRpc = Rpc.make(WS_METHODS.roomsUpdateMember, {
+  payload: RoomsUpdateMemberInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsRemoveMemberRpc = Rpc.make(WS_METHODS.roomsRemoveMember, {
+  payload: RoomsRemoveMemberInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsUpdateRpc = Rpc.make(WS_METHODS.roomsUpdate, {
+  payload: RoomsUpdateInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
+const WsRoomsPostMessageRpc = Rpc.make(WS_METHODS.roomsPostMessage, {
+  payload: RoomsPostMessageInput,
+  success: RoomsPostMessageResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsFeedLeadRpc = Rpc.make(WS_METHODS.roomsFeedLead, {
+  payload: RoomsFeedLeadInput,
+  success: RoomsFeedLeadResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsApproveProposalRpc = Rpc.make(WS_METHODS.roomsApproveProposal, {
+  payload: RoomsApproveProposalInput,
+  success: RoomsPostMessageResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsStopRpc = Rpc.make(WS_METHODS.roomsStop, {
+  payload: RoomsStopInput,
+  success: RoomsStopResult,
+  error: RoomRpcError,
+});
+
+const WsRoomsArchiveRpc = Rpc.make(WS_METHODS.roomsArchive, {
+  payload: RoomsArchiveInput,
+  success: RoomSnapshot,
+  error: RoomRpcError,
+});
+
 export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthorization>()(
   "t3/contracts/RpcScopeAuthorization",
   { error: EnvironmentAuthorizationError },
@@ -3057,4 +3184,18 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
+  WsRoomsListRpc,
+  WsRoomsGetRpc,
+  WsRoomsForThreadRpc,
+  WsRoomsSubscribeRpc,
+  WsRoomsPromoteThreadRpc,
+  WsRoomsAddMemberRpc,
+  WsRoomsUpdateMemberRpc,
+  WsRoomsRemoveMemberRpc,
+  WsRoomsUpdateRpc,
+  WsRoomsPostMessageRpc,
+  WsRoomsFeedLeadRpc,
+  WsRoomsApproveProposalRpc,
+  WsRoomsStopRpc,
+  WsRoomsArchiveRpc,
 ).middleware(RpcScopeAuthorization);
