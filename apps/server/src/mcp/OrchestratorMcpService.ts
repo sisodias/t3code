@@ -4281,15 +4281,19 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
-      const mode = input.mode ?? "auto";
+      // Agents' messages join the running turn. Only a send that must own its turn still queues:
+      // one with a fresh context, or one that asks for a result.
+      const joinsRunningTurn =
+        input.mode === "queue" && input.freshContext !== true && input.outputSchema === undefined;
+      const mode = joinsRunningTurn ? "auto" : (input.mode ?? "auto");
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({
         scope,
         requestKey: key,
         operation: "thread-send",
       });
-      const result = yield* threadManagement
-        .sendToThread({
+      const send = (sendMode: typeof mode) =>
+        threadManagement.sendToThread({
           projectId: target.thread.projectId,
           commandId: stableCommandId({
             scope,
@@ -4305,25 +4309,30 @@ const make = Effect.gen(function* () {
           messageId,
           text: input.message,
           attachments: [],
-          mode,
+          mode: sendMode,
           ...(input.freshContext ? { freshContext: true } : {}),
           ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
           createdBy: "agent",
           creationSource: "mcp",
-        })
-        .pipe(
-          Effect.mapError((error) =>
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
-                  error._tag === "OrchestratorSubagentThreadReadOnlyError"
-                ? failure("thread_not_sendable", error.message)
-                : failure(
-                    "orchestration_error",
-                    `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                  ),
-          ),
-        );
+        });
+      const result = yield* send(mode).pipe(
+        // A turn waiting on a person's answer reads nothing, so a queue send waits it out.
+        Effect.catchIf(
+          (error) => joinsRunningTurn && error._tag === "OrchestratorSteerBlockedByQuestionError",
+          () => send("queue"),
+        ),
+        Effect.mapError((error) =>
+          isThreadManagementError(error)
+            ? threadManagementFailure(error)
+            : error._tag === "OrchestratorSteerBlockedByQuestionError" ||
+                error._tag === "OrchestratorSubagentThreadReadOnlyError"
+              ? failure("thread_not_sendable", error.message)
+              : failure(
+                  "orchestration_error",
+                  `Unable to send to thread ${input.threadId}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                ),
+        ),
+      );
       return {
         threadId: input.threadId,
         link: threadLinkFor(scope, input.threadId, target.thread.title),

@@ -393,19 +393,27 @@ describe("orchestrator MCP toolkit", () => {
             ),
           );
 
-        const queuedFollowupCall = yield* invoke("t3_thread_send", {
+        // An agent's send joins the running follow-up, so the second turn this test reports on is
+        // queued the way a send that must own its turn is.
+        const queuedMessageId = MessageId.make("message:delegated-child-replay-queued-1");
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("command:delegated-child-replay-queued-1"),
           threadId: localChild(delegated.childThreadId),
-          message: queuedFollowupPrompt,
-          mode: "queue",
-          clientRequestId: "delegated-child-replay-queued-1",
+          messageId: queuedMessageId,
+          senderThreadId: parentThreadId,
+          text: queuedFollowupPrompt,
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+          explicitQueue: true,
+          createdBy: "agent",
+          creationSource: "mcp",
         });
-        const queuedFollowup = yield* decodeThreadSendResult(
-          queuedFollowupCall.structuredContent,
-        ).pipe(Effect.orDie);
-        expect(queuedFollowup).toMatchObject({
-          status: "queued",
-          delivery: "queued",
-        });
+        const queuedRun = (yield* orchestrator.getThreadProjection(
+          localChild(delegated.childThreadId),
+        )).runs.find((run) => run.userMessageId === queuedMessageId)!;
+        const queuedFollowup = { runId: queuedRun.id, taskId: queuedRun.delegatedTaskId };
+        expect(queuedRun.status).toBe("queued");
 
         const pendingProjection = yield* orchestrator.getThreadProjection(
           localChild(delegated.childThreadId),

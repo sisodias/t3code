@@ -167,6 +167,7 @@ import {
   providerTurnCapabilities,
   resolveMessageDispatch,
   resolveMessageDispatchIntent,
+  runAwaitingItsTurn,
   unattendedSteerAllowed,
 } from "./CommandPolicy.ts";
 import { CommandReceiptStoreV2, type CommandReceiptV2 } from "./CommandReceiptStore.ts";
@@ -8905,6 +8906,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         dispatchMode = { type: "start_immediately" };
       }
     }
+    // A message from a person or an agent that arrives before the turn starts is held for that
+    // turn below. Server and provider notices keep the queue, which their delivery relies on.
+    if (
+      command.deliveryIntent === "auto" &&
+      command.creationSource !== "server" &&
+      command.creationSource !== "provider" &&
+      command.scheduledTaskId === undefined &&
+      command.freshContext !== true &&
+      command.outputSchema === undefined &&
+      goalCommand === null &&
+      dispatchMode.type === "queue_after_active" &&
+      !isSlashCommand(command)
+    ) {
+      const awaiting = runAwaitingItsTurn(projection);
+      if (awaiting !== undefined) {
+        dispatchMode = { type: "steer_active", targetRunId: awaiting.id };
+      }
+    }
     // Stop leaves the run reading as running until its provider stops. A plain
     // send in that window queues behind the stopped queue instead of steering
     // text the agent never receives, and like any user send it releases the
@@ -8916,38 +8935,39 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    // An agent's automatic send must not overtake its own earlier message still queued
-    // (e.g. behind /compact), or the agent receives them out of send order. A message it
-    // explicitly queued as a later turn is no such barrier until it has waited too long:
-    // then no agent's auto send steers, so steady steers cannot keep the active run alive.
+    // An agent's automatic send must not overtake its own earlier message still queued (e.g.
+    // behind /compact). A turn it queued on purpose and a server or provider notice are no such
+    // barrier. A person's queued turn is one for every agent once it has waited too long, so
+    // steady steers cannot keep the active run alive.
     if (
       command.deliveryIntent === "auto" &&
       command.createdBy === "agent" &&
       (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active")
     ) {
       const pendingRuns = projection.runs.filter(
-        (run) => run.status === "queued" && run.queueHeld !== true,
+        (run) =>
+          run.status === "queued" &&
+          run.queueHeld !== true &&
+          run.steerWhenReadyRunId === undefined,
       );
-      const now = DateTime.toEpochMillis(yield* DateTime.now);
-      const queuedRuns = pendingRuns.filter((run) => run.explicitQueue !== true);
-      if (
-        pendingRuns.some(
-          (run) =>
-            run.steerWhenReadyRunId === undefined &&
-            now - DateTime.toEpochMillis(run.requestedAt) >= QUEUED_TURN_STEER_WINDOW_MS,
-        )
-      ) {
-        dispatchMode = { type: "queue_after_active" };
-      } else if (queuedRuns.length > 0) {
+      if (pendingRuns.length > 0) {
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
         const queuedMessages = yield* projectionStore
           .getMessagesById(
             command.threadId,
-            queuedRuns.map((run) => run.userMessageId),
+            pendingRuns.map((run) => run.userMessageId),
           )
           .pipe(mapDispatchError(command));
         if (
-          [...queuedMessages.values()].some((message) => {
-            if (message.createdBy !== "agent") return false;
+          pendingRuns.some((run) => {
+            const message = queuedMessages.get(run.userMessageId);
+            if (message === undefined) return false;
+            if (message.createdBy !== "agent") {
+              return now - DateTime.toEpochMillis(run.requestedAt) >= QUEUED_TURN_STEER_WINDOW_MS;
+            }
+            if (run.explicitQueue === true || message.creationSource !== command.creationSource) {
+              return false;
+            }
             if (command.linkedSender !== undefined) {
               return (
                 message.linkedSender?.environmentId === command.linkedSender.environmentId &&
@@ -9298,16 +9318,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             .get(target.providerInstanceId)
             .pipe(mapDispatchError(command));
           const capabilities = yield* adapter.getCapabilities().pipe(mapDispatchError(command));
-          yield* commandPolicy
-            .decideSteeringExecution({
-              commandId: command.commandId,
-              threadId: command.threadId,
-              providerInstanceId: target.providerInstanceId,
-              capabilities,
-            })
-            .pipe(mapDispatchError(command));
-          yield* ensureSteeringMessage(command, command);
-          steerWhenReadyRunId = target.id;
+          const execution = commandPolicy.decideSteeringExecution({
+            commandId: command.commandId,
+            threadId: command.threadId,
+            providerInstanceId: target.providerInstanceId,
+            capabilities,
+          });
+          // An explicit steer fails here; an automatic message takes the next turn instead.
+          const canSteer =
+            command.deliveryIntent === "auto"
+              ? yield* execution.pipe(
+                  Effect.as(true),
+                  Effect.orElseSucceed(() => false),
+                )
+              : yield* execution.pipe(Effect.as(true), mapDispatchError(command));
+          if (canSteer) {
+            yield* ensureSteeringMessage(command, command);
+            steerWhenReadyRunId = target.id;
+          }
           dispatchMode = { type: "queue_after_active" };
         }
       }
