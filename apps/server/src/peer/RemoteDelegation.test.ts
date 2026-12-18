@@ -69,6 +69,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as PeerForwarding from "./PeerForwarding.ts";
@@ -753,6 +754,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerThreadToolkit.pipe(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- SISO patch: the thread toolkit needs the workspace service; these tests never move a thread.
       Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
     ),
     McpHttpServer.layerProjectRegistration,
