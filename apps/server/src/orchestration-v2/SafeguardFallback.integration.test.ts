@@ -25,14 +25,14 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import { CLAUDE_MODEL_SELECTION, CODEX_MODEL_SELECTION } from "./testkit/fixtures/shared.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import { CLAUDE_MODEL_SELECTION, CODEX_MODEL_SELECTION } from "../../testkit/fixtures/shared.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
@@ -67,7 +67,7 @@ function makeAdapter(input: {
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly failures: Readonly<Record<string, OrchestrationV2ProviderFailure>>;
   readonly captured: Ref.Ref<ReadonlyArray<CapturedTurn>>;
-}): ProviderAdapter.ProviderAdapterV2["Service"] {
+}): ProviderAdapter.ProviderAdapter["Service"] {
   return {
     instanceId: input.instanceId,
     driver: input.driver,
@@ -75,7 +75,7 @@ function makeAdapter(input: {
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
       Effect.gen(function* () {
-        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         const now = yield* DateTime.now;
         const providerSession: OrchestrationV2ProviderSession = {
           id: sessionInput.providerSessionId,
@@ -89,7 +89,7 @@ function makeAdapter(input: {
           updatedAt: now,
           lastError: null,
         };
-        const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+        const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: input.instanceId,
           driver: input.driver,
           providerSessionId: sessionInput.providerSessionId,
@@ -137,7 +137,7 @@ function makeAdapter(input: {
                 `provider-turn:${input.instanceId}:${turnInput.threadId}:${turnInput.runOrdinal}`,
               );
               const at = yield* DateTime.now;
-              const providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
+              const providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> = [
                 {
                   type: "provider_turn.updated",
                   driver: input.driver,
@@ -229,14 +229,14 @@ const runScenario = (input: {
       makeAdapter({
         instanceId: CLAUDE_MODEL_SELECTION.instanceId,
         driver: CLAUDE_DRIVER,
-        capabilities: ClaudeProviderCapabilitiesV2,
+        capabilities: ClaudeProviderCapabilities,
         failures: input.failures,
         captured,
       }),
       makeAdapter({
         instanceId: CODEX_MODEL_SELECTION.instanceId,
         driver: CODEX_DRIVER,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         failures: {},
         captured,
       }),
