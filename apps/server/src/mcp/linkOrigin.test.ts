@@ -58,6 +58,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 
 // A linked environment's session drives this one's real orchestrator through
 // its real T3 tools. What the link starts carries its origin, and the link
@@ -187,7 +188,10 @@ const makeTestLayer = () => {
   );
   return Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
-    McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerThreadToolkit.pipe(
+      // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- SISO patch: the thread toolkit needs the workspace service; these tests never move a thread.
+      Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
+    ),
     McpHttpServer.layerProjectRegistration,
   ).pipe(
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
