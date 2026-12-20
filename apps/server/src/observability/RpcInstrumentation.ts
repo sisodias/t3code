@@ -293,6 +293,20 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [WS_METHODS.roomsList]: "rooms",
+  [WS_METHODS.roomsGet]: "rooms",
+  [WS_METHODS.roomsForThread]: "rooms",
+  [WS_METHODS.roomsSubscribe]: "rooms",
+  [WS_METHODS.roomsPromoteThread]: "rooms",
+  [WS_METHODS.roomsAddMember]: "rooms",
+  [WS_METHODS.roomsUpdateMember]: "rooms",
+  [WS_METHODS.roomsRemoveMember]: "rooms",
+  [WS_METHODS.roomsUpdate]: "rooms",
+  [WS_METHODS.roomsPostMessage]: "rooms",
+  [WS_METHODS.roomsFeedLead]: "rooms",
+  [WS_METHODS.roomsApproveProposal]: "rooms",
+  [WS_METHODS.roomsStop]: "rooms",
+  [WS_METHODS.roomsArchive]: "rooms",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";
