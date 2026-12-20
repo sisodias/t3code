@@ -1031,6 +1031,13 @@ it.effect("a client launches with the fallback for an exhausted default", () =>
         fallbackModel,
         providers,
       });
+      const rejected = yield* call("t3_thread_launch", {
+        projectId,
+        title: "Explicit exhausted plan",
+        modelSelection: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "opus" },
+      });
+      expect(rejected.at(-1)?.result).toMatchObject({ code: "provider_unavailable" });
+      expect(launched).toHaveLength(0);
       const result = yield* call("t3_thread_launch", {
         projectId,
         title: "Fallback",
