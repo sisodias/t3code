@@ -188,6 +188,7 @@ import {
   cancelledBeforeStart,
   continuationFailedBeforePrompt,
   continuationStartRetryDelayMs,
+  delegatedDeliveryFailedBeforePrompt,
   delegatedDeliveryStartRetry,
   delegatedTaskAwaitsWork,
   delegatedTaskResultRun,
@@ -1202,12 +1203,31 @@ function legacyPullRequestLink(
 const DELEGATED_RESULT_INLINE_BYTES = 16_000;
 const QUEUED_TURN_STEER_WINDOW_MS = 5 * 60_000;
 
+const FAILED_WAKE_SIDE_EFFECT_ITEM_TYPES = new Set([
+  "command_execution",
+  "file_change",
+  "dynamic_tool",
+  "subagent",
+]);
+
 function delegatedCompletionWakeDetail(
   taskIds: ReadonlyArray<string>,
   tasks: ReadonlyArray<OrchestrationV2Subagent>,
 ): string {
+  const reconcileRunId = taskIds
+    .map((taskId) => tasks.find((candidate) => candidate.id === taskId))
+    .find(
+      (task) =>
+        (task?.completionDelivery?.state === "claimed" ||
+          task?.completionDelivery?.state === "pending") &&
+        task.completionDelivery.observedByRunId != null,
+    )?.completionDelivery?.observedByRunId;
+  const reconcilePrefix =
+    reconcileRunId == null
+      ? ""
+      : `Your previous turn (run ${reconcileRunId}) failed after receiving this result and had already run commands, changed files, or called tools. Check what already took effect (git status/diff, task_status, PRs) before acting; do not repeat completed steps.\n\n`;
   let remainingBytes = DELEGATED_RESULT_INLINE_BYTES;
-  return taskIds
+  const body = taskIds
     .map((taskId) => {
       const task = tasks.find((candidate) => candidate.id === taskId);
       // A follow-up gets a fresh task id; the child thread links it to the task delegate_task returned.
@@ -1224,6 +1244,7 @@ function delegatedCompletionWakeDetail(
       return `${label}. Use task_status with taskId ${taskId} to read the result.`;
     })
     .join("\n\n");
+  return `${reconcilePrefix}${body}`;
 }
 
 // Startup recovery settles whatever is still missed after this window.
@@ -18374,9 +18395,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : null;
       if (nextDelivery !== null) {
         for (const taskId of pendingTaskIds) {
+          const preservedObservedByRunId =
+            nextTaskStates.get(taskId)?.observedByRunId ??
+            projection.subagents.find((task) => task.id === taskId)?.completionDelivery
+              ?.observedByRunId ??
+            null;
           nextTaskStates.set(taskId, {
             state: "claimed",
-            observedByRunId: null,
+            observedByRunId: preservedObservedByRunId,
           });
         }
       }
@@ -18438,11 +18464,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (message?.delegatedCompletion === undefined) return;
     const projection = yield* projectionStore.getThreadRecords(
       threadId,
-      ["runs", "messages", "subagents"],
+      ["runs", "messages", "subagents", "providerTurns", "turnItems"],
       {
-        runIds: [runId, message.delegatedCompletion.parentRunId],
         messageIds: [message.id],
         subagentRunIds: [message.delegatedCompletion.parentRunId],
+        turnItemRunIds: [runId],
       },
     );
     const deliveryRun = projection.runs.find((candidate) => candidate.id === runId);
@@ -18459,18 +18485,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
     const cohort = parentRun?.delegatedCompletion;
     const delivery = cohort?.delivery;
+    const deliveryMatchesRun =
+      delivery !== null &&
+      delivery !== undefined &&
+      delivery.messageId === deliveryRun.userMessageId &&
+      delivery.generation === messageOwnership.generation;
+    const hasAcknowledgedInFailedRun =
+      deliveryRun.status === "failed" &&
+      (delivery === null || delivery === undefined) &&
+      cohort !== undefined &&
+      cohort.nextGeneration === messageOwnership.generation + 1 &&
+      projection.subagents.some(
+        (task) =>
+          task.origin === "app_owned" &&
+          task.runId === parentRun?.id &&
+          messageOwnership.taskIds.includes(task.id) &&
+          task.completionDelivery?.state === "acknowledged" &&
+          task.completionDelivery.observedByRunId === deliveryRun.id,
+      );
     if (
       parentRun === undefined ||
       cohort === undefined ||
-      delivery === null ||
-      delivery === undefined ||
-      delivery.messageId !== deliveryRun.userMessageId ||
-      delivery.generation !== messageOwnership.generation
+      (!deliveryMatchesRun && !hasAcknowledgedInFailedRun)
     ) {
       return;
     }
 
     const retryPlan =
+      deliveryMatchesRun &&
       (deliveryRun.status === "failed" || deliveryRun.status === "interrupted") &&
       cohort.disposition === "open" &&
       projection.thread.archivedAt === null &&
@@ -18492,25 +18534,97 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
         : undefined;
     const now = yield* DateTime.now;
+    let failedRedeliveryMode: "replay" | "reconcile" | null = null;
+    if (
+      deliveryRun.status === "failed" &&
+      deliveryRun.startedAt !== null &&
+      !delegatedDeliveryFailedBeforePrompt(deliveryRun, projection.providerTurns) &&
+      cohort.disposition === "open" &&
+      projection.thread.archivedAt === null &&
+      projection.thread.deletedAt === null &&
+      projection.thread.settledOverride !== "settled" &&
+      !(
+        projection.thread.snoozedUntil != null &&
+        DateTime.isGreaterThan(projection.thread.snoozedUntil, now)
+      ) &&
+      !(projection.thread.snoozedAt != null && projection.thread.snoozedUntil == null) &&
+      latestExecutedRun(projection.runs)?.id === deliveryRun.id
+    ) {
+      const priorExecutedRun = projection.runs.reduce<OrchestrationV2Run | undefined>(
+        (latest, candidate) =>
+          candidate.id !== deliveryRun.id &&
+          candidate.status !== "queued" &&
+          candidate.startedAt !== null &&
+          runRanAfter(deliveryRun, candidate) &&
+          (latest === undefined || runRanAfter(candidate, latest))
+            ? candidate
+            : latest,
+        undefined,
+      );
+      const interrupted = yield* projectionStore.hasRunInterruptRequest(threadId, deliveryRun.id);
+      const failureItem = latestRootProviderFailureItem(deliveryRun, projection.turnItems);
+      const failedAdapter = yield* Effect.option(
+        providerAdapters.get(deliveryRun.providerInstanceId),
+      );
+      const nonRedeliverableFailure =
+        failureItem !== null &&
+        (failureItem.failure.code === ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE ||
+          failureItem.failure.class === "permission_error" ||
+          failureItem.failure.class === "usage_limit" ||
+          failureItem.failure.class === "validation_error" ||
+          (Option.isSome(failedAdapter) &&
+            FAILURE_FALLBACKS.some((rule) =>
+              rule.matches(failureItem.failure, failedAdapter.value.driver),
+            )));
+      if (priorExecutedRun?.status !== "failed" && !interrupted && !nonRedeliverableFailure) {
+        const hadSideEffects = projection.turnItems.some(
+          (item) =>
+            item.runId === deliveryRun.id && FAILED_WAKE_SIDE_EFFECT_ITEM_TYPES.has(item.type),
+        );
+        const wasObservedByRun = projection.subagents.some(
+          (task) =>
+            task.origin === "app_owned" &&
+            task.runId === parentRun.id &&
+            messageOwnership.taskIds.includes(task.id) &&
+            task.completionDelivery?.state === "acknowledged" &&
+            task.completionDelivery.observedByRunId === deliveryRun.id,
+        );
+        // A generic accepted prompt stays delivered. Only replay a known transport loss.
+        // Once an action may have landed, the parent must reconcile before taking another action.
+        if (hadSideEffects || wasObservedByRun) failedRedeliveryMode = "reconcile";
+        else if (failureItem?.failure.class === "transport_error") failedRedeliveryMode = "replay";
+      }
+    }
+
     const nextTaskStates = new Map<
       OrchestrationV2Subagent["id"],
       OrchestrationV2Subagent["completionDelivery"]
     >();
     let reopenedForRetry = false;
     for (const task of projection.subagents) {
+      const isClaimedInDelivery =
+        deliveryMatchesRun &&
+        delivery.taskIds.includes(task.id) &&
+        task.completionDelivery?.state === "claimed";
+      const isAcknowledgedInFailedRun =
+        failedRedeliveryMode !== null &&
+        messageOwnership.taskIds.includes(task.id) &&
+        task.completionDelivery?.state === "acknowledged" &&
+        task.completionDelivery.observedByRunId === deliveryRun.id;
       if (
         task.origin !== "app_owned" ||
         task.runId !== parentRun.id ||
-        !delivery.taskIds.includes(task.id) ||
-        task.completionDelivery?.state !== "claimed"
+        (!isClaimedInDelivery && !isAcknowledgedInFailedRun)
       ) {
         continue;
       }
       const retryTask = retryPlan?.retryTaskIds.has(task.id) === true;
       if (retryTask) reopenedForRetry = true;
+      const retry =
+        deliveryRun.status === "cancelled" || retryTask || failedRedeliveryMode !== null;
       nextTaskStates.set(task.id, {
-        state: deliveryRun.status === "cancelled" || retryTask ? "pending" : "delivered",
-        observedByRunId: null,
+        state: retry ? "pending" : "delivered",
+        observedByRunId: failedRedeliveryMode === "reconcile" ? deliveryRun.id : null,
       });
     }
     yield* settleDelegatedCompletionTasks({
