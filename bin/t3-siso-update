@@ -204,24 +204,282 @@ def upstream_merged(patch, nightly_commit, log):
     return None
 
 
-def rebase_patch(patch, new_parent, old_parent, log):
-    work = WORK + patch["name"]
+def candidate_tips(candidate_ref):
+    """Extract patch tips recorded as first-parent merge commits on candidate_ref."""
+    done = git("rev-parse", "--verify", "--quiet", candidate_ref + "^{commit}", check=False)
+    if done.returncode != 0 or not done.stdout.strip():
+        raise Stop("setup_failed", f"candidate ref {candidate_ref} not found")
+    candidate_commit = done.stdout.strip()
+    tips = {}
+    for line in out("log", "--merges", "--first-parent", "--format=%P%x09%s", candidate_commit).splitlines():
+        parents, _, subject = line.partition("\t")
+        parts = parents.split()
+        if not subject.startswith("siso: merge ") or len(parts) != 2:
+            continue
+        name = subject[len("siso: merge "):].split(" ", 1)[0]
+        # Keep the newest merge commit per patch name on the candidate branch.
+        tips.setdefault(name, parts[1])
+    return candidate_commit, tips
+
+
+def resolve_rerere(max_steps=50):
+    """Complete a conflicted rebase only when git rerere cleanly resolved every conflict."""
+    for _ in range(max_steps):
+        remaining = git("rerere", "remaining", check=False)
+        if remaining.returncode != 0 or remaining.stdout.strip():
+            return False
+        files = out("diff", "--name-only", "--diff-filter=U").split()
+        if not files:
+            return False
+        # Reject leftover conflict markers before staging rerere output.
+        if git("diff", "--check", "--", *files, check=False).returncode != 0:
+            return False
+        git("add", "--", *files)
+        cont = git("rebase", "--continue", check=False)
+        if cont.returncode == 0:
+            return True
+        if cont.returncode == 0:
+            return True
+        merge_dir = Path(out("rev-parse", "--git-path", "rebase-merge"))
+        apply_dir = Path(out("rev-parse", "--git-path", "rebase-apply"))
+        if not merge_dir.is_absolute():
+            merge_dir = LANE / merge_dir
+        if not apply_dir.is_absolute():
+            apply_dir = LANE / apply_dir
+        if not merge_dir.exists() and not apply_dir.exists():
+            return False
+    return False
+
+
+def rebase_patch_attempt(patch, new_parent, old_parent, log, work_branch=None, allow_rerere=False):
+    """Try rebasing patch onto new_parent; returns (tip_or_none, strategy, detail_dict)."""
+    work = work_branch or (WORK + patch["name"])
     git("switch", "--quiet", "--force-create", work, patch["source"])
     if old_parent == new_parent:
         log("rebase", f"{patch['name']}: already on its base")
-        return out("rev-parse", "HEAD")
-    # Author dates as committer dates: the same inputs always give the same commits.
+        return out("rev-parse", "HEAD"), "already_based", {}
     done = git("rebase", "--committer-date-is-author-date", "--onto", new_parent, old_parent, check=False)
-    if done.returncode != 0:
-        files = out("diff", "--name-only", "--diff-filter=U").split()
-        stopped = git("log", "-1", "--format=%h %s", "REBASE_HEAD", check=False).stdout.strip()
-        git("rebase", "--abort", check=False)
+    if done.returncode == 0:
+        return out("rev-parse", "HEAD"), "clean_rebase", {}
+    files = out("diff", "--name-only", "--diff-filter=U").split()
+    stopped = git("log", "-1", "--format=%h %s", "REBASE_HEAD", check=False).stdout.strip()
+    if allow_rerere and resolve_rerere():
+        tip = out("rev-parse", "HEAD")
+        log("rebase", f"{patch['name']}: auto-rebased with git rerere -> {tip[:10]}")
+        return tip, "rerere", {"resolved_files": files, "stopped_commit": stopped or None}
+    git("rebase", "--abort", check=False)
+    return None, "broke", {"conflicting_files": files, "stopped_commit": stopped or None}
+
+
+def rebase_patch(patch, new_parent, old_parent, log):
+    tip, _, detail = rebase_patch_attempt(patch, new_parent, old_parent, log)
+    if tip is None:
+        files = detail.get("conflicting_files") or []
+        stopped = detail.get("stopped_commit")
         raise Stop("patch_broke",
                    f"patch {patch['name']} ({patch['branch']}) no longer applies to {patch['onto_label']}: "
                    f"commit {stopped or '?'} conflicts in {', '.join(files) or 'unknown files'}. "
                    f"The current build stays. Fix: rebase {patch['branch']} onto {patch['onto_label']} by hand, "
                    f"push it, and run t3-siso-update run.")
-    return out("rev-parse", "HEAD")
+    return tip
+
+
+def auto_rebase_stack(nightly, nightly_commit, patches, log, candidate_ref=None, allow_rerere=False,
+                      prefer_candidate=False):
+    """Stage reversible auto-rebase attempts under siso-update/auto/* without touching active refs."""
+    auto_prefix = WORK + "auto/"
+    cand_commit, cand_tips = (None, {})
+    if candidate_ref:
+        cand_commit, cand_tips = candidate_tips(candidate_ref)
+    cand_tree = out("rev-parse", f"{cand_commit}^{{tree}}") if cand_commit else None
+
+    entries = []
+    by_name = {}
+    staged_refs = []
+    kept = []
+
+    def try_candidate(name, new_parent):
+        tip = cand_tips.get(name)
+        if not tip:
+            return None, None
+        if git("cat-file", "-e", f"{tip}^{{commit}}", check=False).returncode != 0:
+            return None, f"candidate tip {tip[:10]} missing locally"
+        if not is_ancestor(new_parent, tip):
+            return None, f"candidate tip {tip[:10]} is not based on {new_parent[:10]}"
+        return tip, None
+
+    for patch in patches:
+        name = patch["name"]
+        entry = {
+            "name": name,
+            "branch": patch["branch"],
+            "base": patch["base"],
+            "original_tip": patch["source"],
+            "status": None,
+            "strategy": None,
+            "tip": None,
+            "conflicting_files": [],
+            "stopped_commit": None,
+            "reason": None,
+        }
+        reason = upstream_merged(patch, nightly_commit, log)
+        if reason:
+            patch["dropped"] = reason
+            entry.update(status="dropped", strategy="upstream_merged", reason=reason)
+            by_name[name] = patch
+            entries.append(entry)
+            continue
+
+        base = patch["base"]
+        if base == "upstream" or by_name.get(base, {}).get("dropped"):
+            new_parent, patch["onto_label"] = nightly_commit, nightly
+            old_parent = out("merge-base", patch["source"], nightly_commit)
+        else:
+            if base not in by_name:
+                raise Stop("setup_failed", f"patch {name} stacks on {base}, which is not before it in stack.json")
+            parent = by_name[base]
+            if parent.get("status") in ("broke", "blocked_by_base"):
+                # Still allow a candidate ref if it carries this stacked patch on top of a recovered base.
+                cand_tip, cand_err = try_candidate(name, nightly_commit) if cand_commit else (None, None)
+                if cand_tip and parent.get("tip") and is_ancestor(parent["tip"], cand_tip):
+                    new_parent, patch["onto_label"] = parent["tip"], f"{base} ({parent['branch']})"
+                    work = auto_prefix + name
+                    git("switch", "--quiet", "--force-create", work, cand_tip)
+                    staged_refs.append(f"refs/heads/{work}")
+                    patch["tip"] = cand_tip
+                    patch["status"] = "auto_rebased"
+                    entry.update(status="auto_rebased", strategy="candidate_ref", tip=cand_tip,
+                                 reason=f"staged from {candidate_ref}")
+                    kept.append(patch)
+                else:
+                    patch["status"] = "blocked_by_base"
+                    entry.update(status="blocked_by_base", strategy="blocked",
+                                 reason=f"base patch {base} is {parent.get('status')}" + (f" ({cand_err})" if cand_err else ""))
+                by_name[name] = patch
+                entries.append(entry)
+                continue
+            new_parent, patch["onto_label"] = parent["tip"], f"{base} ({parent['branch']})"
+            known = [parent["source"], *([parent["fork_tip"]] if parent.get("fork_tip") else []),
+                     *reflog_tips(parent["branch"]), *past_tips(base)]
+            inside = [t for t in dict.fromkeys(known) if is_ancestor(t, patch["source"])]
+            if not inside:
+                cand_tip, cand_err = try_candidate(name, new_parent) if cand_commit else (None, None)
+                if cand_tip:
+                    work = auto_prefix + name
+                    git("switch", "--quiet", "--force-create", work, cand_tip)
+                    staged_refs.append(f"refs/heads/{work}")
+                    patch["tip"] = cand_tip
+                    patch["status"] = "auto_rebased"
+                    entry.update(status="auto_rebased", strategy="candidate_ref", tip=cand_tip,
+                                 reason=f"base tip diverged; staged from {candidate_ref}")
+                    kept.append(patch)
+                else:
+                    patch["status"] = "broke"
+                    entry.update(status="broke", strategy="base_mismatch",
+                                 reason=(f"does not contain any known tip of {base}" + (f" ({cand_err})" if cand_err else "")))
+                by_name[name] = patch
+                entries.append(entry)
+                continue
+            old_parent = max(inside, key=lambda t: int(out("rev-list", "--count", t)))
+
+        work = auto_prefix + name
+        cand_tip_for_patch, cand_err_for_patch = (try_candidate(name, new_parent) if cand_commit else (None, None))
+        if prefer_candidate and cand_tip_for_patch:
+            git("switch", "--quiet", "--force-create", work, cand_tip_for_patch)
+            staged_refs.append(f"refs/heads/{work}")
+            tip, strategy = cand_tip_for_patch, "candidate_ref"
+            entry["reason"] = f"selected reviewed tip from {candidate_ref}"
+        else:
+            tip, strategy, detail = rebase_patch_attempt(patch, new_parent, old_parent, log,
+                                                         work_branch=work, allow_rerere=allow_rerere)
+            if tip is None:
+                if cand_tip_for_patch:
+                    git("switch", "--quiet", "--force-create", work, cand_tip_for_patch)
+                    staged_refs.append(f"refs/heads/{work}")
+                    tip, strategy = cand_tip_for_patch, "candidate_ref"
+                    entry["conflicting_files"] = detail.get("conflicting_files") or []
+                    entry["stopped_commit"] = detail.get("stopped_commit")
+                    entry["reason"] = f"clean rebase conflicted; staged from {candidate_ref}"
+                else:
+                    patch["status"] = "broke"
+                    git("switch", "--quiet", "--detach", nightly_commit, check=False)
+                    git("branch", "-D", work, check=False)
+                    entry.update(status="broke", strategy="broke",
+                                 conflicting_files=detail.get("conflicting_files") or [],
+                                 stopped_commit=detail.get("stopped_commit"),
+                                 reason=cand_err_for_patch or f"conflicts in {', '.join(detail.get('conflicting_files') or []) or 'unknown files'}")
+                    by_name[name] = patch
+                    entries.append(entry)
+                    continue
+            else:
+                staged_refs.append(f"refs/heads/{work}")
+                if cand_tip_for_patch and cand_tip_for_patch != tip:
+                    entry["candidate_differs"] = True
+                    entry["candidate_tip"] = cand_tip_for_patch
+
+        count = int(out("rev-list", "--count", f"{new_parent}..{tip}"))
+        if count == 0:
+            patch["dropped"] = "every commit is already in upstream"
+            git("switch", "--quiet", "--detach", nightly_commit, check=False)
+            git("branch", "-D", work, check=False)
+            if f"refs/heads/{work}" in staged_refs:
+                staged_refs.remove(f"refs/heads/{work}")
+            entry.update(status="dropped", strategy="empty_after_rebase", reason=patch["dropped"])
+        else:
+            patch["tip"] = tip
+            status = "auto_rebased" if strategy in ("rerere", "candidate_ref") else "ok"
+            patch["status"] = status
+            entry.update(status=status, strategy=strategy, tip=tip)
+            kept.append(patch)
+        by_name[name] = patch
+        entries.append(entry)
+
+    broke = [e for e in entries if e["status"] in ("broke", "blocked_by_base")]
+    trial_build = None
+    trial_tree = None
+    merge_conflict = None
+    if not broke:
+        work_build = auto_prefix + "build"
+        git("switch", "--quiet", "--force-create", work_build, nightly_commit)
+        staged_refs.append(f"refs/heads/{work_build}")
+        when = out("log", "-1", "--format=%cI", nightly_commit)
+        dated = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+        for patch in kept:
+            msg = f"siso: merge {patch['name']} ({patch['branch']} {patch['tip'][:10]}) into {nightly}"
+            done = git("merge", "--no-ff", "-m", msg, auto_prefix + patch["name"], check=False, env=dated)
+            if done.returncode != 0:
+                files = out("diff", "--name-only", "--diff-filter=U").split()
+                git("merge", "--abort", check=False)
+                merge_conflict = {"patch": patch["name"], "files": files}
+                break
+        if merge_conflict is None:
+            trial_build = out("rev-parse", "HEAD")
+            trial_tree = out("rev-parse", "HEAD^{tree}")
+
+    use_args = " ".join(f"--use {e['name']}={e['tip']}" for e in entries
+                        if e["status"] == "auto_rebased" and e.get("tip"))
+    promote = (f"t3-siso-update run --nightly {nightly}" + (f" {use_args}" if use_args else "")
+               + " --no-push --no-switch") if not broke and merge_conflict is None else None
+    outcome = "patches_conflict" if merge_conflict else ("patch_broke" if broke else "ok")
+    return {
+        "generated": utc(),
+        "nightly": nightly,
+        "nightly_commit": nightly_commit,
+        "candidate_ref": candidate_ref,
+        "candidate_commit": cand_commit,
+        "candidate_tree": cand_tree,
+        "allow_rerere": allow_rerere,
+        "active_refs_modified": False,
+        "outcome": outcome,
+        "patches": entries,
+        "trial_build_commit": trial_build,
+        "trial_build_tree": trial_tree,
+        "tree_matches_candidate": (trial_tree == cand_tree) if (trial_tree and cand_tree) else None,
+        "merge_conflict": merge_conflict,
+        "staged_refs": staged_refs,
+        "rollback": [f"git update-ref -d {ref}" for ref in staged_refs],
+        "promote_command": promote,
+    }
 
 
 # ---------- the run ----------
@@ -523,7 +781,21 @@ def cmd_run(args):
             log("skip", f"already done for these inputs: {last.get('outcome')} at {last.get('finished')} ({last.get('log')}); "
                         "--force runs it again")
             return EXIT["ok"] if last.get("outcome") == "ok" else EXIT[last["outcome"]]
-        kept = rebase_stack(nightly, nightly_commit, patches, log)
+        try:
+            kept = rebase_stack(nightly, nightly_commit, patches, log)
+        except Stop as stop:
+            if stop.kind == "patch_broke" and getattr(args, "auto_rebase", False):
+                report = auto_rebase_stack(nightly, nightly_commit, patches, log,
+                                           candidate_ref=getattr(args, "candidate_ref", None),
+                                           allow_rerere=getattr(args, "allow_rerere", False))
+                report_path = STATE / "auto-rebase-report.json"
+                write_json_atomic(report_path, report)
+                broke = [e["name"] for e in report["patches"] if e["status"] in ("broke", "blocked_by_base")]
+                raise Stop("patch_broke",
+                           f"{stop} Staged reversible auto-rebase audit: {report_path} "
+                           f"(outcome={report['outcome']}, broke={', '.join(broke) or 'none'}). "
+                           f"Active refs were not modified.") from stop
+            raise
         dropped = [p for p in patches if p.get("dropped")]
         build_commit = merge_build(nightly, nightly_commit, kept, log)
         result["build_commit"] = build_commit
@@ -648,6 +920,49 @@ def cmd_trigger(args):
     return done.returncode
 
 
+def write_json_atomic(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def cmd_auto_rebase(args):
+    """Stage reversible auto-rebase attempts without pushing, switching, or touching active refs."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    log = Log(STATE / f"{utc().replace(':', '')}-auto-rebase.log")
+    write_attributes()
+    try:
+        if not LANE.is_dir():
+            raise Stop("setup_failed", f"the build lane {LANE} is missing; see README.md")
+        if git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+            raise Stop("setup_failed", f"the build lane {LANE} has uncommitted changes; it belongs to this command")
+        if not args.no_fetch:
+            git("fetch", "--quiet", "--prune", STACK["fork"]["remote"], log=log)
+            git("fetch", "--quiet", STACK["upstream"]["remote"], "--tags", log=log)
+        nightly = args.nightly or newest_nightly()
+        use = dict(item.split("=", 1) for item in args.use)
+        nightly_commit, patches, _ = plan(nightly, log, use)
+        report = auto_rebase_stack(nightly, nightly_commit, patches, log,
+                                   candidate_ref=args.candidate_ref, allow_rerere=args.allow_rerere,
+                                   prefer_candidate=args.prefer_candidate)
+        report_path = Path(args.report) if args.report else (STATE / "auto-rebase-report.json")
+        write_json_atomic(report_path, report)
+        log("done", f"outcome={report['outcome']} report={report_path} active_refs_modified=false")
+        print(json.dumps(report, indent=2))
+        if args.require_tree_match and args.candidate_ref and not report.get("tree_matches_candidate"):
+            return EXIT["patches_conflict"]
+        return EXIT[report["outcome"]]
+    except Stop as stop:
+        log("stop", str(stop))
+        print(json.dumps({"outcome": stop.kind, "message": str(stop), "active_refs_modified": False}, indent=2))
+        return EXIT[stop.kind]
+    finally:
+        if LANE.is_dir():
+            git("rebase", "--abort", check=False)
+            git("merge", "--abort", check=False)
+
+
 def cmd_status(_args):
     state = load_state()
     print(json.dumps(state.get("last", {}), indent=2))
@@ -671,13 +986,29 @@ def main():
     run.add_argument("--use", action="append", default=[], metavar="NAME=REF",
                      help="build patch NAME from local REF (a fix not pushed yet); push then replaces the fork's branch")
     run.add_argument("--wake", help="thread for the result and the switch's report (default stack.json notify_thread)")
+    run.add_argument("--auto-rebase", action="store_true",
+                     help="on patch_broke, stage a reversible multi-patch audit under siso-update/auto/* without modifying active refs")
+    run.add_argument("--candidate-ref", help="optional reviewed candidate branch/ref supplying recovery tips during --auto-rebase")
+    run.add_argument("--allow-rerere", action="store_true",
+                     help="allow previously recorded git rerere resolutions during --auto-rebase")
+    ar = sub.add_parser("auto-rebase", help="audit/stage reversible auto-rebase attempts without touching active refs or shipping")
+    ar.add_argument("--nightly", help="upstream tag to check (default: newest nightly)")
+    ar.add_argument("--candidate-ref", help="reviewed candidate branch/ref supplying recovery tips")
+    ar.add_argument("--allow-rerere", action="store_true", help="allow clean git rerere resolutions")
+    ar.add_argument("--no-fetch", action="store_true", help="use local refs only (no network fetch)")
+    ar.add_argument("--report", help="path to write JSON report (default ~/.local/state/t3-siso-update/auto-rebase-report.json)")
+    ar.add_argument("--use", action="append", default=[], metavar="NAME=REF", help="override patch NAME with local REF")
+    ar.add_argument("--prefer-candidate", action="store_true",
+                    help="prefer candidate_ref tips even when a patch rebases cleanly (preserves reviewed fixes)")
+    ar.add_argument("--require-tree-match", action="store_true",
+                    help="exit non-zero if trial build tree does not equal candidate_ref tree")
     trigger = sub.add_parser("trigger")
     trigger.add_argument("--offered", required=True)
     sub.add_parser("status")
     args = parser.parse_args()
     if args.command == "run":
         args.no_switch = args.no_switch or not args.switch
-    return {"run": cmd_run, "trigger": cmd_trigger, "status": cmd_status}[args.command](args)
+    return {"run": cmd_run, "auto-rebase": cmd_auto_rebase, "trigger": cmd_trigger, "status": cmd_status}[args.command](args)
 
 
 if __name__ == "__main__":
