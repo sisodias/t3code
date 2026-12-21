@@ -460,9 +460,7 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
     const tools = Layer.mergeAll(
       McpHttpServer.layerOrchestratorToolkit,
       McpHttpServer.layerProjectRegistration,
-      McpHttpServer.layerThreadToolkit.pipe(
-        Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
-      ),
+      McpHttpServer.layerThreadToolkit.pipe(Layer.provide(ThreadWorkspaceService.layer)),
     ).pipe(
       Layer.provide(DocumentText.layer),
       Layer.provide(wrapBoxThreads(seen, linkSession)),
@@ -544,9 +542,7 @@ const makeLaptop = Effect.gen(function* () {
   const layerHere = Layer.mergeAll(
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerProjectRegistration,
-    McpHttpServer.layerThreadToolkit.pipe(
-      Layer.provide(Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({})),
-    ),
+    McpHttpServer.layerThreadToolkit.pipe(Layer.provide(ThreadWorkspaceService.layer)),
   ).pipe(
     Layer.provide(DocumentText.layer),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
