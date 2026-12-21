@@ -9,13 +9,9 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
-import {
-  AppImageUpdater,
-  autoUpdater,
-  CancellationToken,
-  DebUpdater,
-  MacUpdater,
-} from "electron-updater";
+import { AppImageUpdater, autoUpdater, DebUpdater, MacUpdater } from "electron-updater";
+
+import { handOffToSisoUpdate, refuseStockUpdate } from "./SisoUpdateHandoff.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -280,6 +276,9 @@ const prepareInstall = (() => {
   );
 })();
 
+// The version the last check offered; SISO rebuilds this one when asked to download it.
+let offeredVersion: string | undefined;
+
 /** @public */
 export const make = ElectronUpdater.of({
   setFeedURL: Effect.fn("ElectronUpdater.setFeedURL")(function (options) {
@@ -333,8 +332,10 @@ export const make = ElectronUpdater.of({
       });
     },
   ),
+  // SISO build: an offered update starts SISO's rebuild of it; the stock update never downloads.
   checkForUpdates: Effect.fn("ElectronUpdater.checkForUpdates")(function (manualInstall) {
     const channel = autoUpdater.channel;
+    autoUpdater.autoDownload = false;
     return Effect.tryPromise({
       try: () => {
         if (!manualInstall || !(autoUpdater instanceof AppImageUpdater))
@@ -350,20 +351,25 @@ export const make = ElectronUpdater.of({
         }
       },
       catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
-    }).pipe(Effect.asVoid);
-  }),
-  downloadUpdate: Effect.callback<void, ElectronUpdaterDownloadUpdateError>((resume) => {
-    const channel = autoUpdater.channel;
-    const token = new CancellationToken();
-    const settled = Promise.try(() => autoUpdater.downloadUpdate(token)).then(
-      () => resume(Effect.void),
-      (cause) => resume(Effect.fail(new ElectronUpdaterDownloadUpdateError({ channel, cause }))),
+    }).pipe(
+      Effect.tap((result) =>
+        Effect.sync(() => {
+          if (result?.isUpdateAvailable !== true) return;
+          offeredVersion = result.updateInfo.version;
+          handOffToSisoUpdate(offeredVersion);
+        }),
+      ),
+      Effect.asVoid,
     );
-    // electron-updater reuses the same promise across channels until cancellation cleanup finishes.
-    return Effect.promise(() => {
-      token.cancel();
-      return settled;
-    });
+  }),
+  downloadUpdate: Effect.suspend(() => {
+    const channel = autoUpdater.channel;
+    return Effect.fail(
+      new ElectronUpdaterDownloadUpdateError({
+        channel,
+        cause: refuseStockUpdate(offeredVersion),
+      }),
+    );
   }),
   prepareInstall: prepareInstall(),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
