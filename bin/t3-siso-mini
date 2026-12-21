@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put Shaan's Mac mini on the SISO T3 build the laptop just made, without cutting any agent's turn.
+"""Prepare the selected Mac for the SISO T3 build the laptop just made, without cutting any agent's turn.
 
 Shaan, 13 Dec 2026: "make sure our laptop and Mac Mini auto update without breaking any of the agents running, and
 make sure we have minimal stuff on top of T3".
@@ -9,16 +9,20 @@ cross-builds that runtime from the same build commit; the mini only signs it and
 install it, which runs T3's database preflight and its boot-service handoff (backup, trial boot, commit, recovery).
 This script adds only what upstream lacks: a SISO archive source and a zero-busy-turns gate.
 
-  t3-siso-mini build --nightly TAG [--commit SHA]   laptop: cross-build t3-<V>-darwin-arm64 in the build lane
+  t3-siso-mini build --nightly TAG [--commit SHA]   laptop: cross-build the target Mac CLI in the build lane
   t3-siso-mini ship --version V                     laptop: copy the archive and this script over, start `apply`
   t3-siso-mini apply --version V [--max-wait-h N]   mini:   sign, wait for 0 busy turns for 90 s, back up the
                                                             database, `t3 update V --yes`, check the service
   t3-siso-mini idle                                 mini:   exit 0 when no turn is running, 1 otherwise
   t3-siso-mini status                               the last result (`ship` side reads the mini's over SSH)
 
+Optional --target NAME on build, ship and status selects a macTargets entry in stack.json.
+The default is mini. For Pitt use --target pitt on both build and ship. Add --dry-run to ship to
+check selection without opening SSH or launching the updater.
+
 V is <nightly>-siso-<build commit[:10]>, for example 0.1.17-nightly.20261212.6133-siso-d4838da952.
 
-`apply` never cuts a turn: it waits until no run is preparing, starting, running or waiting for 90 s in a row, checks
+`apply` never cuts a turn: it waits until no run is queued, preparing, starting, running or waiting for 90 s in a row, checks
 again just before the update, and gives up after --max-wait-h hours (default 24) with the current build untouched.
 A newer `ship` supersedes a waiting `apply`. Each run logs to ~/.local/state/t3-siso-mini/.
 """
@@ -30,6 +34,8 @@ import hashlib
 import http.server
 import json
 import os
+import platform
+import re
 import shutil
 import socketserver
 import sqlite3
@@ -42,9 +48,8 @@ from pathlib import Path
 
 HOME = Path.home()
 STATE = HOME / ".local/state/t3-siso-mini"
-MINI_HOST = os.environ.get("T3_SISO_MINI_HOST", "shaansisodia@shaans-mac-mini")
 MINI_DIR = ".local/share/t3-siso-mini"  # relative to the mini's home
-ACTIVE = ("preparing", "starting", "running", "waiting")
+ACTIVE = ("queued", "preparing", "starting", "running", "waiting")
 QUIET_S = 90
 POLL_S = 15
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
@@ -118,10 +123,25 @@ def toolchain(lane_dir, stack):
 
 
 def mini_version(nightly, commit):
+    if not re.fullmatch(r"v?[0-9]+(?:\.[0-9]+){2}-nightly\.[0-9]+\.[0-9]+", nightly):
+        raise Stop("invalid nightly tag")
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise Stop("invalid build commit")
     return f"{nightly.lstrip('v')}-siso-{commit[:10]}"
 
 
+def build_dir(installs, version, arch):
+    # Keep the existing Mini cache readable. Never share a scratch or archive across architectures.
+    return installs / ("mini" if arch == "arm64" else "mac-x64") / version
+
+
+def check_machine(arch, system, machine):
+    if system != "Darwin" or {"arm64": "arm64", "x86_64": "x64"}.get(machine) != arch:
+        raise Stop("build architecture differs from the destination Mac")
+
+
 def cmd_build(args):
+    _, arch = target_spec(args.target)
     lane_dir, installs, stack = lane()
     commit = args.commit or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lane_dir, text=True).strip()
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=lane_dir, text=True).strip()
@@ -130,8 +150,8 @@ def cmd_build(args):
         log("stop", f"the build lane is at {head[:12]}, not {commit[:12]}")
         return 2
     version = mini_version(args.nightly, commit)
-    out = installs / "mini" / version
-    archive = out / f"t3-{version}-darwin-arm64.unsigned.tar.gz"
+    out = build_dir(installs, version, arch)
+    archive = out / f"t3-{version}-darwin-{arch}.unsigned.tar.gz"
     if (out / "build.json").exists() and archive.exists():
         log("done", f"already built: {archive}")
         print(archive)
@@ -147,15 +167,15 @@ def cmd_build(args):
     env = {"APP_VERSION": version, "CI": "1", "TMPDIR": str(scratch),
            "PATH": f"{scratch / 'shim'}:{os.environ.get('PATH', '')}"}
     try:
-        log("begin", f"darwin-arm64 runtime {version} from {commit[:12]}; log {log.path}")
+        log("begin", f"darwin-{arch} runtime {version} from {commit[:12]}; log {log.path}")
         run(log, "server build", [*pnpm, "exec", "node", "apps/server/scripts/cli.ts", "build"], lane_dir, env)
-        run(log, "build-exe darwin-arm64", [*pnpm, "exec", "node", "apps/server/scripts/cli.ts", "build-exe",
-                                            "--target", "darwin-arm64"], lane_dir, env)
+        run(log, f"build-exe darwin-{arch}", [*pnpm, "exec", "node", "apps/server/scripts/cli.ts", "build-exe",
+                                            "--target", f"darwin-{arch}"], lane_dir, env)
         # The resource monitor is a Rust binary built per target in upstream's release; take the same nightly's.
         up = scratch / "upstream"
         up.mkdir()
         run(log, "upstream archive", ["gh", "release", "download", args.nightly, "-R", stack["upstream"]["repo"],
-                                      "-p", f"t3-{args.nightly.lstrip('v')}-darwin-arm64.tar.gz", "-D", str(up)])
+                                      "-p", f"t3-{args.nightly.lstrip('v')}-darwin-{arch}.tar.gz", "-D", str(up)])
         tarball = next(up.glob("*.tar.gz"))
         with tarfile.open(tarball) as t:
             members = [m for m in t.getmembers() if "/resource-monitor/" in f"/{m.name}/" and
@@ -164,13 +184,13 @@ def cmd_build(args):
         monitor = next(p for p in up.rglob("resource-monitor") if p.is_dir())
         built = scratch / "out"
         run(log, "build-cli-archive mac", [*pnpm, "exec", "node", "scripts/build-cli-archive.ts", "--platform", "mac",
-                                           "--arch", "arm64", "--version", version, "--resource-monitor-dir",
+                                           "--arch", arch, "--version", version, "--resource-monitor-dir",
                                            str(monitor), "--output-dir", str(built)], lane_dir, env)
-        made = next(built.glob(f"t3-{version}-darwin-arm64.tar.gz"))
+        made = next(built.glob(f"t3-{version}-darwin-{arch}.tar.gz"))
         out.mkdir(parents=True, exist_ok=True)
         shutil.move(str(made), archive)
         shutil.copy(lane_dir / "apps/server/resources/cli-entitlements.plist", out / "cli-entitlements.plist")
-        record = {"version": version, "nightly": args.nightly, "commit": commit, "archive": archive.name,
+        record = {"version": version, "arch": arch, "nightly": args.nightly, "commit": commit, "archive": archive.name,
                   "sha256": sha256(archive), "entitlements_sha256": sha256(out / "cli-entitlements.plist"),
                   "built": utc()}
         (out / "build.json").write_text(json.dumps(record, indent=2) + "\n")
@@ -184,26 +204,57 @@ def cmd_build(args):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def target_spec(name):
+    # The Mac-side apply helper runs standalone and never needs the laptop manifest.
+    targets = lane()[2]["macTargets"]
+    spec = targets.get(name, {})
+    arch, host = spec.get("arch"), spec.get("host", "")
+    if arch not in ("arm64", "x64"):
+        raise Stop("unknown or invalid Mac target")
+    if name == "mini":
+        host = os.environ.get("T3_SISO_MINI_HOST", host)
+    if not isinstance(host, str) or not re.fullmatch(r"(?:[a-zA-Z0-9_][\w.-]*@)?[a-zA-Z0-9][\w.-]*", host):
+        raise Stop("unknown or invalid Mac target")
+    return host, arch
+
+
 def cmd_ship(args):
+    host, arch = target_spec(args.target)
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}-nightly\.[0-9]+\.[0-9]+-siso-[0-9a-f]{10}", args.version):
+        raise Stop("invalid build version")
+    if args.dry_run:
+        print(json.dumps({"target": args.target, "host": host, "arch": arch, "version": args.version, "apply": False}))
+        return 0
     _, installs, _ = lane()
     log = Log("ship")
-    out = installs / "mini" / args.version
-    record = json.loads((out / "build.json").read_text())
+    out = build_dir(installs, args.version, arch)
+    try:
+        record = json.loads((out / "build.json").read_text())
+    except (OSError, ValueError) as exc:
+        raise Stop(f"build the selected target first: {args.target}") from exc
+    expected = f"t3-{args.version}-darwin-{arch}.unsigned.tar.gz"
+    if (not isinstance(record, dict) or record.get("arch", "arm64") != arch
+            or record.get("archive") != expected or record.get("version") != args.version):
+        raise Stop("wrong archive for selected target")
     remote = f"{MINI_DIR}/{args.version}"
     try:
-        run(log, "mkdir", [*SSH, MINI_HOST, f"mkdir -p {remote} .local/bin"], timeout=60)
+        machine = run(log, "check Mac", [*SSH, host, "uname -s && uname -m"], timeout=30).split()
+        if len(machine) != 2:
+            raise Stop("expected operating system and machine architecture")
+        check_machine(arch, *machine)
+        run(log, "mkdir", [*SSH, host, f"mkdir -p {remote} .local/bin"], timeout=60)
         run(log, "copy archive", ["scp", "-q", "-o", "BatchMode=yes", str(out / record["archive"]),
                                   str(out / "cli-entitlements.plist"), str(out / "build.json"),
-                                  f"{MINI_HOST}:{remote}/"], timeout=1800)
+                                  f"{host}:{remote}/"], timeout=1800)
         run(log, "copy script", ["scp", "-q", "-o", "BatchMode=yes", str(Path(__file__).resolve()),
-                                 f"{MINI_HOST}:.local/bin/t3-siso-mini"], timeout=120)
+                                 f"{host}:.local/bin/t3-siso-mini"], timeout=120)
         # Superseding: a waiting apply for an older version sees `wanted` change and stops.
         # Only `apply` goes to the background (braces), with every descriptor off the SSH channel, so SSH returns.
         start = (f"chmod +x .local/bin/t3-siso-mini && echo {args.version} > {MINI_DIR}/wanted && "
                  f"{{ nohup /usr/bin/python3 .local/bin/t3-siso-mini apply --version {args.version} "
                  f">> {MINI_DIR}/apply.out 2>&1 < /dev/null & }} && echo started")
-        run(log, "start apply", [*SSH[:1], "-n", *SSH[1:], MINI_HOST, f"bash -c '{start}'"], timeout=60)
-        log("done", f"{args.version} shipped; the mini applies it once no turn is running")
+        run(log, "start apply", [*SSH[:1], "-n", *SSH[1:], host, f"bash -c '{start}'"], timeout=60)
+        log("done", f"{args.version} shipped; {args.target} applies it once no turn is running")
         return 0
     except (Stop, OSError, subprocess.SubprocessError) as error:
         log("stop", f"ship failed: {error!r}")
@@ -222,6 +273,9 @@ def state_db():
 def busy_runs():
     con = state_db()
     try:
+        # Compile the visibility queries without reading thread content, before allowing a switch.
+        con.execute("select run_id, thread_id, status, requested_at from orchestration_v2_projection_runs limit 0")
+        con.execute("select thread_id, project_id, title, updated_at from orchestration_v2_projection_threads limit 0")
         marks = ",".join("?" * len(ACTIVE))
         return con.execute(f"select count(*) from orchestration_v2_projection_runs where status in ({marks})",
                            ACTIVE).fetchone()[0]
@@ -264,6 +318,10 @@ def wanted():
 
 def sign_and_pack(log, version, src):
     record = json.loads((src / "build.json").read_text())
+    arch = record.get("arch", "arm64")
+    check_machine(arch, platform.system(), platform.machine())
+    if record.get("version") != version or record.get("archive") != f"t3-{version}-darwin-{arch}.unsigned.tar.gz":
+        raise Stop("unexpected signed build input")
     archive = src / record["archive"]
     if sha256(archive) != record["sha256"]:
         raise Stop("archive sha256 does not match build.json")
@@ -277,7 +335,7 @@ def sign_and_pack(log, version, src):
             if m.name.startswith("/") or ".." in Path(m.name).parts:
                 raise Stop(f"unsafe path in archive: {m.name}")
         t.extractall(work)
-    stem = f"t3-{version}-darwin-arm64"
+    stem = f"t3-{version}-darwin-{arch}"
     content = work / stem
     exe = content / "t3"
     # The same files upstream's signMacArchiveContents signs, ad hoc, the executable with its entitlements.
@@ -362,6 +420,7 @@ def cmd_apply(args):
             record.update(outcome="ok", message=f"the service already runs {args.version}")
             log("done", record["message"])
             return 0
+        busy_runs()  # Prove schema compatibility before unpacking or preparing a switch.
         save_status({**record, "outcome": "preparing"})
         mirror = sign_and_pack(log, args.version, src)
         save_status({**record, "outcome": "waiting for idle"})
@@ -378,6 +437,8 @@ def cmd_apply(args):
         server = serve(mirror)
         try:
             t3 = current_t3()
+            if wanted() != args.version or busy_runs():
+                raise Stop("update superseded or new work arrived before apply")
             base = f"http://127.0.0.1:{server.server_address[1]}"
             log("update", f"{t3} update {args.version} --yes (archive from {base})")
             done = subprocess.run([str(t3), "update", args.version, "--yes"], capture_output=True, text=True,
@@ -394,7 +455,7 @@ def cmd_apply(args):
             time.sleep(5)
         else:
             raise Stop(f"t3 update finished but the service is not running {args.version} after 200 s")
-        record.update(outcome="ok", message=f"the mini's T3 service runs {args.version}")
+        record.update(outcome="ok", message=f"the Mac T3 service runs {args.version}")
         log("done", record["message"])
         shutil.rmtree(src / "mirror", ignore_errors=True)
         return 0
@@ -407,12 +468,13 @@ def cmd_apply(args):
         save_status(record)
 
 
-def cmd_status(_args):
+def cmd_status(args):
     local = STATE / "status.json"
     if sys.platform == "darwin":
         print(local.read_text() if local.exists() else "{}")
         return 0
-    done = subprocess.run([*SSH, MINI_HOST, f"cat .local/state/t3-siso-mini/status.json 2>/dev/null || echo '{{}}'"],
+    host, _ = target_spec(args.target)
+    done = subprocess.run([*SSH, host, f"cat .local/state/t3-siso-mini/status.json 2>/dev/null || echo '{{}}'"],
                           capture_output=True, text=True, timeout=30)
     print(done.stdout.strip() or done.stderr.strip())
     return done.returncode
@@ -424,15 +486,23 @@ def main():
     b = sub.add_parser("build")
     b.add_argument("--nightly", required=True)
     b.add_argument("--commit")
-    sub.add_parser("ship").add_argument("--version", required=True)
+    b.add_argument("--target", default="mini", help="explicit Mac key from stack.json macTargets")
+    ship = sub.add_parser("ship")
+    ship.add_argument("--version", required=True)
+    ship.add_argument("--target", default="mini", help="explicit Mac key from stack.json macTargets")
+    ship.add_argument("--dry-run", action="store_true", help="resolve target without copying files or applying")
     a = sub.add_parser("apply")
     a.add_argument("--version", required=True)
     a.add_argument("--max-wait-h", type=float, default=24.0)
     sub.add_parser("idle")
-    sub.add_parser("status")
+    sub.add_parser("status").add_argument("--target", default="mini")
     args = parser.parse_args()
-    return {"build": cmd_build, "ship": cmd_ship, "apply": cmd_apply, "idle": cmd_idle,
-            "status": cmd_status}[args.command](args)
+    try:
+        return {"build": cmd_build, "ship": cmd_ship, "apply": cmd_apply, "idle": cmd_idle,
+                "status": cmd_status}[args.command](args)
+    except Stop as error:
+        print(str(error), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
