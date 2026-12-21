@@ -407,4 +407,33 @@ describe("Regressions: Provider turn startup", () => {
       ),
     );
   });
+
+  it.effect(
+    "Codex receives another thread's full message when freshContext opens a new session",
+    () => {
+      const thread = Thread.ref("fresh-context-inter-thread-receiver");
+      const body = `MARKER_FRESH_TASK_BODY ${"recognizable task text ".repeat(80)}`;
+      return Story.make({
+        name: "fresh-context-inter-thread-receiver",
+        providers: { codex: { prefersMessageReferences: true } },
+      })(
+        Story.runningTurn(thread, "Baseline"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.when(
+          Thread.send(thread, body, {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: Thread.ref("inter-thread-sender"),
+            freshContext: true,
+          }),
+        ),
+        // freshContext resets the native session (contextHandoffId: null), so this message opens it
+        // and must reach Codex verbatim instead of a blind t3_thread_read stub.
+        Story.turnStarts(
+          thread,
+          /^(?![\s\S]*Read the message with t3_thread_read)[\s\S]*MARKER_FRESH_TASK_BODY/,
+        ),
+      );
+    },
+  );
 });
