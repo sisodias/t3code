@@ -82,7 +82,7 @@ ROLLBACK = {"noqueue": "stock", "stock": "noqueue", "livebg": "noqueue"}
 BY_PATH = set()
 SWITCH = Path(__file__).resolve().parent / "t3-switch-launchers"
 NOTIFY_THREAD = "mcp:launch:2cd0c7c721647ce09f88f16e771674f2737c5cae1e834e0d4c434ac047e8a0f3"
-ACTIVE = ("preparing", "starting", "running", "waiting")
+ACTIVE = ("queued", "preparing", "starting", "running", "waiting")
 UNIT = "t3-switch-noqueue"
 LIVE = {
     "name": "live",
@@ -169,6 +169,7 @@ def state_db(cfg):
 
 def active_runs(cfg):
     with closing(state_db(cfg)) as con:
+        con.execute("select thread_id, project_id, title, updated_at from orchestration_v2_projection_threads limit 0")
         marks = ",".join("?" * len(ACTIVE))
         return con.execute(
             "select r.run_id, r.thread_id, r.status, r.requested_at, coalesce(t.title, r.thread_id)"
