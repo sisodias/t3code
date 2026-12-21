@@ -23,14 +23,22 @@ for f in \
   "$HOME/.config/hypr/bindings.lua" \
   "$HOME/.t3/bin/t3"; do
   [ -f "$f" ] || continue
-  for from in $(grep -oE "$t3/[^\"' ]+\.AppImage" "$f" | sort -u); do
+  # A nonempty backup suffix works with BSD and GNU sed. Apply all substitutions
+  # together so a launcher naming multiple builds keeps its original backup.
+  set --
+  replacement=$(printf '%s' "$to" | sed 's/[&\\]/\\&/g')
+  while IFS= read -r from; do
+    [ -n "$from" ] || continue
     [ "$from" = "$to" ] && continue
-    cp -p "$f" "$f.pre-switch"
-    sed -i "s|$(printf '%s' "$from" | sed 's/[.[\*^$]/\\&/g')|$to|g" "$f"
-    # The t3 command also names the build's pre-extracted copy, which must move with it.
-    sed -i "s|$(printf '%s' "${from%/*}/squashfs-root" | sed 's/[.[\*^$]/\\&/g')|${to%/*}/squashfs-root|g" "$f"
-    echo "now $to: $f (was $from)"
-  done
+    old_app=$(printf '%s' "$from" | sed 's/[][*.^$|\\]/\\&/g')
+    old_root=$(printf '%s' "${from%/*}/squashfs-root" | sed 's/[][*.^$|\\]/\\&/g')
+    set -- "$@" -e "s|$old_app|$replacement|g" -e "s|$old_root|${replacement%/*}/squashfs-root|g"
+  done <<PATHS
+$(grep -oE "$t3/[^\"' ]+\.AppImage" "$f" | sort -u)
+PATHS
+  [ "$#" -gt 0 ] || continue
+  sed -i.pre-switch "$@" "$f"
+  echo "now $to: $f"
 done
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 hyprctl reload >/dev/null 2>&1 || true
