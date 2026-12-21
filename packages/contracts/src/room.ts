@@ -60,10 +60,10 @@ export type RoomEntryKind = typeof RoomEntryKind.Type;
 export const RoomMemberActivityStatus = Schema.Literals(["cooking", "working", "idle", "error"]);
 export type RoomMemberActivityStatus = typeof RoomMemberActivityStatus.Type;
 
-export const ROOM_WHITEBOARD_MAX_CHARS = 8_000;
-export const ROOM_RULES_MAX_CHARS = 4_000;
-export const ROOM_ROLE_PROMPT_MAX_CHARS = 2_000;
-export const ROOM_MESSAGE_MAX_CHARS = 100_000;
+const ROOM_WHITEBOARD_MAX_CHARS = 8_000;
+const ROOM_RULES_MAX_CHARS = 4_000;
+const ROOM_ROLE_PROMPT_MAX_CHARS = 2_000;
+const ROOM_MESSAGE_MAX_CHARS = 100_000;
 
 export const Room = Schema.Struct({
   id: RoomId,

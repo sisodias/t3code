@@ -355,7 +355,7 @@ export interface RoomStoreShape {
 
 export class RoomStore extends Context.Service<RoomStore, RoomStoreShape>()("t3/room/RoomStore") {}
 
-export function makeRoomStoreFromDatabase(db: NodeSqlite.DatabaseSync): RoomStoreShape {
+function makeRoomStoreFromDatabase(db: NodeSqlite.DatabaseSync): RoomStoreShape {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   try {

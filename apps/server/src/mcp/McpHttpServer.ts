@@ -1645,7 +1645,7 @@ const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, Workflow
 
 export const layerMessageToolkit = servedToolkitRegistration(MessageToolkit, MessageHandlers.layer);
 
-export const layerRoomToolkit = servedToolkitRegistration(RoomToolkit, RoomHandlers.layer);
+const layerRoomToolkit = servedToolkitRegistration(RoomToolkit, RoomHandlers.layer);
 
 const layerWorktreeToolkitRegistration = servedToolkitRegistration(
   WorktreeToolkit,
