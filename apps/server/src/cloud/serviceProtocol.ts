@@ -102,7 +102,8 @@ export function serviceUnitLogPathOf(contents: string): string | undefined {
 export function serviceUnitProgramOf(contents: string): string | undefined {
   const systemd = /^ExecStart=("(?:\\.|[^"\\])*"|\S+)/m.exec(contents)?.[1];
   if (systemd !== undefined) return unquoteSystemdValue(systemd);
-  const plist = /<key>ProgramArguments<\/key>\s*<array>\s*<string>([^<]*)<\/string>/.exec(
+  // Another program may come first in the plist (see SISO_AGENTS_APP).
+  const plist = /<string>([^<]*)<\/string>\s*<string>__service-launcher<\/string>/.exec(
     contents,
   )?.[1];
   if (plist !== undefined) return unescapeXmlText(plist);
