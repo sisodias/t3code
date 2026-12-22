@@ -2093,11 +2093,13 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       Effect.scoped(
         Effect.gen(function* () {
           const clock = yield* Clock.Clock;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
           const shared = yield* Layer.build(
             Layer.mergeAll(
               layerTest,
               Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
               Layer.succeed(Clock.Clock, clock),
+              Layer.succeed(Orchestrator.OrchestratorV2, orchestrator),
             ),
           );
           const fs = yield* FileSystem.FileSystem;
