@@ -17,8 +17,12 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | rooms: agent-first Glass-Wall Rooms (`t3_room_manage`, passive live `@lead` shadow on native turns, minimal native `Turn into room` / `Room` header menu opening native `SideThreadPane` tabs) ([fork PR](https://github.com/sisodias/t3code/pull/25)) | `siso/rooms-mvp` | nightly | pitched on [Discussion #28959](https://github.com/pingdotgg/t3code/discussions/28959#discussioncomment-20371821) |
 | codex-archived-sessions: scan Codex `archived_sessions/` alongside `sessions/` so rollouts archived between scans stay in T3 Usage and `token-lifetime` ([fork PR](https://github.com/sisodias/t3code/pull/28)) | `siso/codex-archived-sessions` | nightly | SISO-only for now |
 | agent-steer: an agent's message joins the running turn instead of queuing | `siso/agent-steer` | nightly | SISO-only for now |
+| browser-origin: another site's page cannot sign a browser in to T3 or replace its session | `siso/browser-origin` | nightly | Security. SISO-only for now |
+| fresh-context-opens: a message sent with `freshContext` arrives whole, not as a pointer to it | `siso/fresh-context-opens` | nightly | SISO-only for now |
+| child-no-cards: a delegated agent that asks a question or for a secret is refused, instead of waiting on a card nobody sees | `siso/child-no-cards` | nightly | SISO-only for now |
+| codex-probe-no-plugin-clone: T3's checks on Codex stop downloading its plugin list | `siso/codex-probe-no-plugin-clone` | nightly | SISO-only for now |
 
-The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling) or keeps agents running (fallbacks, quota check, thread-move) and upstream has nothing like it. UI changes go upstream or not at all.
+The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling), keeps agents running (fallbacks, quota check, thread-move) or closes a security hole, and upstream has nothing like it. UI changes go upstream or not at all.
 
 Dropped patches. Their branches stay on the fork; to bring one back, add its entry to `stack.json` again:
 
@@ -131,4 +135,5 @@ On Arch, also `sudo pacman -S libxcrypt-compat`: upstream's AppImage build packa
 ## Adding or removing a patch
 
 - To add one: push its branch to the fork, then add an entry to `stack.json` with `name`, `branch`, `base` (`upstream` or an earlier patch's name) and `tests`.
+- `t3-siso-update run --no-switch --no-mini` builds with the new patch and runs every test, without changing the T3 in use. GitHub's machines cannot check it: they have started nothing on this fork since 30 Nov 2026, though Actions are on.
 - Once upstream takes a patch, the command drops it on its own. Then delete its entry here.

@@ -274,6 +274,89 @@
           ]
         }
       ]
+    },
+    {
+      "name": "browser-origin",
+      "branch": "siso/browser-origin",
+      "base": "upstream",
+      "why": "Security. Without it, a page on another site can sign a browser in to T3, or replace the session cookie it already has. Every later request already had to come from T3's own pages; the sign-in request did not. It also stops a file whose name starts with two dots being refused as if it left its folder.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/auth/http.test.ts",
+            "src/assets/AssetAccess.test.ts"
+          ]
+        },
+        {
+          "cwd": "packages/shared",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/path.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fresh-context-opens",
+      "branch": "siso/fresh-context-opens",
+      "base": "upstream",
+      "why": "A message sent with freshContext reached Codex as \"Read the message with t3_thread_read\" in a chat with no history, and Codex refused it within a minute (HALO 01 and the standing agent kit, 21 Dec 2026). It now gets the message itself.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "stories/ProviderTurnStart.story.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "child-no-cards",
+      "branch": "siso/child-no-cards",
+      "base": "upstream",
+      "why": "A delegated agent that asked a question or for a secret opened a card nobody was looking at, and waited. It is now told to carry on or tell its parent. Ordinary approvals are unchanged.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/mcp/OrchestratorMcpService.activity.test.ts",
+            "src/orchestration-v2/Adapters/AcpAdapter.test.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "codex-probe-no-plugin-clone",
+      "branch": "siso/codex-probe-no-plugin-clone",
+      "base": "upstream",
+      "why": "T3's regular checks on Codex each downloaded its plugin list, about 24 MB a time and up to 7 GB a day (measured 14 Dec 2026). Chats keep their plugins.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/provider/codexLaunchArgs.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
