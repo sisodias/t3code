@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 tool = runpy.run_path(str(Path(__file__).resolve().parents[1] / "bin/t3-auto-groups"))
 step = tool["step"]
@@ -267,3 +267,28 @@ class Client(unittest.TestCase):
                            "auth", "session", "issue")
         self.assertIn("t3 auth session issue exited 1: schema mismatch", str(caught.exception))
         self.assertNotIn("secret-token", str(caught.exception))
+
+    def test_full_access_sign_in_is_revoked_even_when_filing_fails(self):
+        seen = []
+
+        def post(url, body, token=None, form=False):
+            path = url.removeprefix("http://t3")
+            seen.append(path)
+            return {
+                "/api/auth/pairing-token": {"credential": "approval"},
+                "/oauth/mcp/register": {"client_id": "app"},
+                "/oauth/mcp/decision": {"redirectTo": "http://127.0.0.1/callback?code=c"},
+                "/oauth/mcp/token": {"access_token": "token"},
+                "/oauth/mcp/revoke": None,
+            }[path]
+
+        def cli(command, base_dir, *args):
+            seen.append(args[2])
+            return '{"token": "owner", "sessionId": "s1"}'
+
+        sign_in = tool["full_access_token"]
+        with patch.dict(sign_in.__wrapped__.__globals__, {"http_post": post, "run_t3": cli}):
+            with self.assertRaises(ValueError), sign_in([], "http://t3", Path("/x")):
+                raise ValueError("filing failed")
+        self.assertEqual(seen[0], "issue")
+        self.assertEqual(seen[-2:], ["/oauth/mcp/revoke", "revoke"])

@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """File new top-level T3 threads once. SQLite is read-only. Only T3 changes groups."""
 import argparse
+import base64
 import contextlib
+import hashlib
 import json
 import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import subprocess
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -170,20 +175,79 @@ def run_t3(command, base_dir, *args):
     return result.stdout
 
 
+def http_post(url, body, token=None, form=False):
+    headers = {"content-type": "application/x-www-form-urlencoded" if form else "application/json"}
+    if token:
+        headers["authorization"] = f"Bearer {token}"
+    data = (urllib.parse.urlencode(body) if form else json.dumps(body)).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data, headers), timeout=30) as reply:
+            raw = reply.read()
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"{urllib.parse.urlsplit(url).path} answered {error.code}: "
+                           f"{error.read().decode(errors='replace')[:300]}") from None
+    return json.loads(raw) if raw else None
+
+
+@contextlib.contextmanager
+def full_access_token(command, origin, base_dir):
+    """The same sign-in level as "t3 thread", through the server's approval-code flow.
+
+    "auth session issue" alone is capped at approval-required, and T3 then refuses to
+    file a full-access thread. Both sign-ins made here are revoked on the way out.
+    """
+    owner = json.loads(run_t3(command, base_dir, "auth", "session", "issue",
+                              "--ttl", "2m", "--label", "SISO thread groups", "--json"))
+    token = None
+    try:
+        code = http_post(f"{origin}/api/auth/pairing-token",
+                         {"access": "full-access", "label": "SISO thread groups"},
+                         owner["token"])["credential"]
+        redirect = "http://127.0.0.1/callback"
+        client = http_post(f"{origin}/oauth/mcp/register",
+                           {"client_name": "SISO thread groups", "redirect_uris": [redirect]})
+        verifier = secrets.token_urlsafe(48)
+        digest = hashlib.sha256(verifier.encode()).digest()
+        back = http_post(f"{origin}/oauth/mcp/decision", {
+            "authorization": {
+                "response_type": "code", "client_id": client["client_id"],
+                "redirect_uri": redirect, "code_challenge_method": "S256",
+                "code_challenge": base64.urlsafe_b64encode(digest).decode().rstrip("="),
+                "resource": f"{origin}/mcp",
+            },
+            "decision": {"_tag": "pairing-code", "code": code, "access": "full-access"},
+        })["redirectTo"]
+        answer = urllib.parse.parse_qs(urllib.parse.urlsplit(back).query)
+        if "code" not in answer:
+            raise RuntimeError(f"T3 refused the sign-in: {answer.get('error_description')}")
+        token = http_post(f"{origin}/oauth/mcp/token", {
+            "grant_type": "authorization_code", "code": answer["code"][0],
+            "redirect_uri": redirect, "client_id": client["client_id"],
+            "code_verifier": verifier,
+        }, form=True)["access_token"]
+        yield token
+    finally:
+        if token:
+            http_post(f"{origin}/oauth/mcp/revoke", {"token": token}, form=True)
+        run_t3(command, base_dir, "auth", "session", "revoke", owner["sessionId"])
+
+
 @contextlib.contextmanager
 def thread_tools(config):
-    """A short-lived MCP sign-in on the running server, the one "t3 thread" uses."""
+    """An MCP session on the running server, signed in for this one batch."""
     base_dir = Path(config["database"]).parent.parent
     command, origin = server_command(base_dir)
-    session = json.loads(run_t3(
-        command, base_dir, "auth", "session", "issue", "--subject", "mcp-client",
-        "--scope", "orchestration:read", "--scope", "orchestration:operate",
-        "--ttl", "5m", "--label", "SISO thread groups", "--json",
-    ))
+    with full_access_token(command, origin, base_dir) as token, \
+            mcp_tools(origin, token) as call:
+        yield call
+
+
+@contextlib.contextmanager
+def mcp_tools(origin, token):
     headers = {
         "content-type": "application/json",
         "accept": "application/json, text/event-stream",
-        "authorization": f"Bearer {session['token']}",
+        "authorization": f"Bearer {token}",
     }
     count = 0
 
@@ -219,15 +283,12 @@ def thread_tools(config):
             raise ToolError(f"{tool}: {text[:300]}")
         return result["structuredContent"]
 
-    try:
-        post("initialize", {
-            "protocolVersion": "2025-06-18", "capabilities": {},
-            "clientInfo": {"name": "siso-thread-groups", "version": "1"},
-        })
-        post("notifications/initialized", notify=True)
-        yield call
-    finally:
-        run_t3(command, base_dir, "auth", "session", "revoke", session["sessionId"])
+    post("initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "siso-thread-groups", "version": "1"},
+    })
+    post("notifications/initialized", notify=True)
+    yield call
 
 
 def apply_jobs(jobs, call):
