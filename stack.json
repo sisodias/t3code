@@ -235,6 +235,35 @@
           ]
         }
       ]
+    },
+    {
+      "name": "agent-steer",
+      "branch": "siso/agent-steer",
+      "base": "upstream",
+      "why": "Shaan, 22 Dec 2026: \"when agents send messages to each other, they definitely should not get queued\". An agent's send joins the running turn, a stale queued notice no longer makes later agent messages queue, and a message sent while a turn starts is held for that turn. The app's Steer follow-up setting covers only messages typed in the app, so it does not replace this patch.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "stories/SteeringAndStop.story.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/mcp/OrchestratorMcpService.test.ts",
+            "src/mcp/OrchestratorMcpToolkit.integration.test.ts",
+            "src/cli/thread.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
