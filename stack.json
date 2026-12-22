@@ -36,7 +36,7 @@
       "name": "updates",
       "branch": "siso/updates",
       "base": "upstream",
-      "why": "A SISO build never installs the stock update T3 offers; the offer starts this command instead.",
+      "why": "A SISO build never installs the stock update T3 offers; the offer starts this command instead. On a Mac with SISO Agents.app, T3 starts under it, so a new version never asks for file access again (Shaan, 22 Dec 2026: \"I don't want me to ever have to type in a password ever\").",
       "siso_only": true,
       "tests": [
         {
@@ -47,6 +47,16 @@
             "run",
             "src/electron/SisoUpdateHandoff.test.ts",
             "src/electron/ElectronUpdater.test.ts"
+          ]
+        },
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/cloud/bootService.test.ts",
+            "src/cloud/selfUpdate.test.ts"
           ]
         }
       ]
