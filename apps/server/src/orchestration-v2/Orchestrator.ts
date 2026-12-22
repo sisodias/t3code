@@ -4354,13 +4354,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (rule === undefined || fallback === null) return;
       const current = projection.thread.modelSelection;
       if (current.instanceId === fallback.instanceId && current.model === fallback.model) return;
+      const fallbackAdapter = yield* Effect.option(providerAdapters.get(fallback.instanceId));
       if (
         !resolveProjectProviderInstanceEnabled(
           settings,
           projection.thread.projectId,
           fallback.instanceId,
         ) ||
-        Option.isNone(yield* Effect.option(providerAdapters.get(fallback.instanceId)))
+        Option.isNone(fallbackAdapter)
+      ) {
+        return;
+      }
+      // Limit fallback is configured for Claude overflow (another Claude seat or Codex). Never
+      // silently reroute a non-Claude provider's usage limit onto a different driver, or a spent
+      // Antigravity/Codex seat will quietly burn scarce Claude quota.
+      if (
+        rule.name === "limit-fallback" &&
+        failedOn.value.driver !== "claudeAgent" &&
+        fallbackAdapter.value.driver !== failedOn.value.driver
       ) {
         return;
       }

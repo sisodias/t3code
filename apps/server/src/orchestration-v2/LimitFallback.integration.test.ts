@@ -7,6 +7,7 @@ import {
   type OrchestrationV2ThreadProjection,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 
+import { AntigravityProviderCapabilities } from "../provider/acp/AntigravityConfig.ts";
 import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -27,6 +29,15 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
+const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
+const ANTIGRAVITY_MODEL_SELECTION: ModelSelection = {
+  instanceId: ProviderInstanceId.make("antigravityUltra20x"),
+  model: "gemini-helium-high",
+};
+const ANTIGRAVITY_BACKUP_MODEL_SELECTION: ModelSelection = {
+  instanceId: ProviderInstanceId.make("antigravityTrillions"),
+  model: "gemini-helium-high",
+};
 const projectId = ProjectId.make("project:limit-fallback");
 const USER_TEXT = "Set up the broadcast settings on the HALO box.";
 const PARENT_TEXT = "Delegate the HALO setup to a helper.";
@@ -83,12 +94,41 @@ const harness = (input: {
         instanceId: CODEX_MODEL_SELECTION.instanceId,
         driver: CODEX_DRIVER,
         capabilities: CodexProviderCapabilities,
-        failures: {},
+        failures: input.failures,
         captured: input.captured,
         holdTexts: [PARENT_TEXT],
       }),
+      makeFailingTurnAdapter({
+        instanceId: ANTIGRAVITY_MODEL_SELECTION.instanceId,
+        driver: ANTIGRAVITY_DRIVER,
+        capabilities: AntigravityProviderCapabilities,
+        failures: input.failures,
+        captured: input.captured,
+      }),
+      makeFailingTurnAdapter({
+        instanceId: ANTIGRAVITY_BACKUP_MODEL_SELECTION.instanceId,
+        driver: ANTIGRAVITY_DRIVER,
+        capabilities: AntigravityProviderCapabilities,
+        failures: {},
+        captured: input.captured,
+      }),
     ]),
-    { runEffectWorker: true, settings: { limitFallbackModelSelection: input.fallback } },
+    {
+      runEffectWorker: true,
+      settings: {
+        limitFallbackModelSelection: input.fallback,
+        providerInstances: {
+          [ANTIGRAVITY_MODEL_SELECTION.instanceId]: {
+            driver: ANTIGRAVITY_DRIVER,
+            enabled: true,
+          },
+          [ANTIGRAVITY_BACKUP_MODEL_SELECTION.instanceId]: {
+            driver: ANTIGRAVITY_DRIVER,
+            enabled: true,
+          },
+        },
+      },
+    },
   );
 
 /** Waits until `threadId` has `expectedRuns` ended runs, then leaves time for a stray fallback. */
@@ -109,6 +149,7 @@ const settle = (threadId: ThreadId, afterSequence: number, expectedRuns: number)
 
 const runScenario = (input: {
   readonly name: string;
+  readonly initialModelSelection?: ModelSelection;
   readonly fallback: ModelSelection | null;
   readonly failures: Readonly<Record<string, OrchestrationV2ProviderFailure>>;
   /** How many runs end before the thread is checked. */
@@ -131,7 +172,7 @@ const runScenario = (input: {
         createdBy: "user",
         creationSource: "web",
         title: "Limit fallback",
-        modelSelection: CLAUDE_MODEL_SELECTION,
+        modelSelection: input.initialModelSelection ?? CLAUDE_MODEL_SELECTION,
         runtimeMode: "full-access",
         interactionMode: "default",
         branch: null,
@@ -386,6 +427,74 @@ describe("limit fallback", () => {
             cwd,
           }),
         ),
+      );
+    }),
+  );
+
+  // regression: an exhausted Antigravity seat fell back onto Claude Sonnet via Claude's
+  // limitFallbackModelSelection, silently burning Claude weekly quota on Gemini/Helium turns.
+  it.live("does not fall back Antigravity onto Claude when a usage limit hits", () =>
+    Effect.gen(function* () {
+      const { projection, captured } = yield* runScenario({
+        name: "antigravity-no-claude-fallback",
+        initialModelSelection: ANTIGRAVITY_MODEL_SELECTION,
+        fallback: CLAUDE_MODEL_SELECTION,
+        failures: { [ANTIGRAVITY_MODEL_SELECTION.model]: weeklyLimitFailure },
+        expectedRuns: 1,
+      });
+      assert.deepEqual(
+        projection.runs.map((run) => [run.status, run.modelSelection.instanceId]),
+        [["failed", ANTIGRAVITY_MODEL_SELECTION.instanceId]],
+      );
+      assert.deepEqual(projection.thread.modelSelection, ANTIGRAVITY_MODEL_SELECTION);
+      assert.deepEqual(
+        captured.map((turn) => turn.driver),
+        [ANTIGRAVITY_DRIVER],
+      );
+    }),
+  );
+
+  it.live("does not fall back Codex onto Claude when a usage limit hits", () =>
+    Effect.gen(function* () {
+      const { projection, captured } = yield* runScenario({
+        name: "codex-no-claude-fallback",
+        initialModelSelection: CODEX_MODEL_SELECTION,
+        fallback: CLAUDE_MODEL_SELECTION,
+        failures: { [CODEX_MODEL_SELECTION.model]: weeklyLimitFailure },
+        expectedRuns: 1,
+      });
+      assert.deepEqual(
+        projection.runs.map((run) => [run.status, run.modelSelection.instanceId]),
+        [["failed", CODEX_MODEL_SELECTION.instanceId]],
+      );
+      assert.deepEqual(projection.thread.modelSelection, CODEX_MODEL_SELECTION);
+      assert.deepEqual(
+        captured.map((turn) => turn.driver),
+        [CODEX_DRIVER],
+      );
+    }),
+  );
+
+  it.live("allows same-driver limit fallback for non-Claude providers", () =>
+    Effect.gen(function* () {
+      const { projection, captured } = yield* runScenario({
+        name: "antigravity-same-driver-fallback",
+        initialModelSelection: ANTIGRAVITY_MODEL_SELECTION,
+        fallback: ANTIGRAVITY_BACKUP_MODEL_SELECTION,
+        failures: { [ANTIGRAVITY_MODEL_SELECTION.model]: weeklyLimitFailure },
+        expectedRuns: 2,
+      });
+      assert.deepEqual(
+        projection.runs.map((run) => [run.status, run.modelSelection.instanceId]),
+        [
+          ["failed", ANTIGRAVITY_MODEL_SELECTION.instanceId],
+          ["completed", ANTIGRAVITY_BACKUP_MODEL_SELECTION.instanceId],
+        ],
+      );
+      assert.deepEqual(projection.thread.modelSelection, ANTIGRAVITY_BACKUP_MODEL_SELECTION);
+      assert.deepEqual(
+        captured.map((turn) => turn.driver),
+        [ANTIGRAVITY_DRIVER, ANTIGRAVITY_DRIVER],
       );
     }),
   );
