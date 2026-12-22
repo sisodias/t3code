@@ -637,20 +637,84 @@ describe("Regressions: Steering & Stop Safety", () => {
     );
   });
 
-  it.effect("[#58176] agent auto sends stop overtaking a turn queued for too long", () => {
+  it.effect(
+    "agents' messages join the running turn however long other agent work has queued",
+    () => {
+      const target = Thread.ref("agent-mail-never-queues");
+      const agent = { createdBy: "agent", creationSource: "mcp", deliveryIntent: "auto" } as const;
+      return story(
+        Story.runningTurn(target, "first"),
+        Story.when(
+          Thread.queue(target, "own turn", {
+            createdBy: "agent",
+            creationSource: "mcp",
+            senderThreadId: Thread.ref("lead"),
+            explicitQueue: true,
+          }),
+        ),
+        Story.when(
+          Thread.queue(target, "background task finished", {
+            createdBy: "agent",
+            creationSource: "provider",
+            notification: {
+              source: { kind: "background_task" },
+              outcome: "completed",
+              summary: "Background task finished",
+            },
+          }),
+        ),
+        Story.advance("3 hours"),
+
+        // From the lead that queued a turn, from another thread, and from a sender with no thread.
+        Story.when(
+          Thread.send(target, "from lead", { ...agent, senderThreadId: Thread.ref("lead") }),
+        ),
+        Story.call(Provider.steerTurn, { threadId: target, text: /from lead$/ }),
+        Story.succeed(Provider.steerTurn),
+        Story.when(
+          Thread.send(target, "from peer", { ...agent, senderThreadId: Thread.ref("peer") }),
+        ),
+        Story.call(Provider.steerTurn, { threadId: target, text: /from peer$/ }),
+        Story.succeed(Provider.steerTurn),
+        Story.when(Thread.send(target, "from cli", agent)),
+        Story.call(Provider.steerTurn, { threadId: target, text: /from cli$/ }),
+        Story.succeed(Provider.steerTurn),
+        Story.runs(target, ["running", "queued", "queued"]),
+      );
+    },
+  );
+
+  it.effect("agents' messages sent while a turn is starting join it in send order", () => {
+    const target = Thread.ref("agent-mail-starting-turn");
+    const agent = {
+      createdBy: "agent",
+      creationSource: "mcp",
+      deliveryIntent: "auto",
+      senderThreadId: Thread.ref("lead"),
+    } as const;
+    return story(
+      Story.when(Thread.create(target)),
+      Story.when(Thread.send(target, "first")),
+      Story.call(Provider.startTurn, { threadId: target, text: "first" }),
+      Story.when(Thread.send(target, "one", agent)),
+      Story.when(Thread.send(target, "two", agent)),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(target)),
+      Story.call(Provider.steerTurn, { threadId: target, text: /one$/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.call(Provider.steerTurn, { threadId: target, text: /two$/ }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.turnCompleted(target)),
+    );
+  });
+
+  it.effect("[#58176] agent auto sends stop overtaking a person's turn queued for too long", () => {
     const target = Thread.ref("queued-turn-fairness");
     const agent = { createdBy: "agent", creationSource: "mcp", deliveryIntent: "auto" } as const;
     const from = (sender: string) => ({ ...agent, senderThreadId: Thread.ref(sender) });
     return story(
       Story.runningTurn(target, "first"),
-      Story.when(
-        Thread.queue(target, "next task", {
-          createdBy: "agent",
-          creationSource: "mcp",
-          senderThreadId: Thread.ref("lead"),
-          explicitQueue: true,
-        }),
-      ),
+      Story.when(Thread.queue(target, "next task", { explicitQueue: true })),
       Story.when(Thread.send(target, "lead fix", from("lead"))),
       Story.call(Provider.steerTurn, { threadId: target }),
       Story.succeed(Provider.steerTurn),

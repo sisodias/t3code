@@ -4849,7 +4849,7 @@ describe("OrchestratorMcpService thread stop", () => {
                 completedAt: null,
               },
             }).pipe(Effect.asVoid),
-          steerTurn: () => Effect.die("unused"),
+          steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.die("unused"),
           readThreadSnapshot: () => Effect.die("unused"),
@@ -5167,10 +5167,21 @@ describe("OrchestratorMcpService thread stop", () => {
             (event) => Queue.offer(child.events, event),
             { discard: true },
           );
+          // A queue send joins the running turn; one that needs its own context still waits.
+          const joined = yield* service.sendToThread(owner, {
+            threadId: childThreadId,
+            message: "Skip the first step",
+            mode: "queue",
+            clientRequestId: "join-running-turn",
+          });
+          yield* worker.drain();
+          assert.equal(joined.delivery, "steered");
+          assert.equal(joined.runId, child.turn.runId);
           const sent = yield* service.sendToThread(owner, {
             threadId: childThreadId,
             message: "Also check the logs",
             mode: "queue",
+            freshContext: true,
             clientRequestId: "queue-follow-up",
           });
           yield* worker.drain();
