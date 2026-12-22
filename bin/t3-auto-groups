@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """File new top-level T3 threads once. SQLite is read-only. Only T3 changes groups."""
 import argparse
+import contextlib
 import json
 import logging
 import os
@@ -9,13 +10,19 @@ import re
 import sqlite3
 import subprocess
 import time
+import urllib.request
 from datetime import datetime, timezone
 
-HERE = Path(__file__).resolve().parent
 TABLE = "orchestration_v2_projection_threads"
 POLL_SECONDS = 5
 SETTLE_SECONDS = 8
 TITLE_WAIT = 75
+
+
+class ToolError(RuntimeError):
+    """T3 answered, and refused the call."""
+
+
 def destination(project, title, groups):
     """Each project maps to its configured group; HALO titles in SISO workspaces file to HALO."""
     if project not in groups:
@@ -140,14 +147,160 @@ def sidebar_jobs(db, config, state):
     return parked, jobs
 
 
-def apply(config, items):
-    # Load T3's native CLI only on demand. It owns authorization and closes its session.
+def server_command(base_dir):
+    """The running server's own program, so the CLI can never be a different T3 version."""
+    runtime = json.loads((base_dir / "userdata/server-runtime.json").read_text())
+    argv = Path(f"/proc/{runtime['pid']}/cmdline").read_bytes().decode().split("\0")
+    script = next((part for part in argv if part.endswith("dist/bin.mjs")), None)
+    if script is None:
+        raise RuntimeError(f"pid {runtime['pid']} is not a T3 server; is T3 running?")
+    return [argv[0], script], runtime["origin"]
+
+
+def run_t3(command, base_dir, *args):
     result = subprocess.run(
-        [config["node"], str(HERE / "t3-group-client.mjs"), config["server"],
-         str(Path(config["database"]).parent.parent)],
-        input=json.dumps(items), capture_output=True, text=True, timeout=90, check=True,
+        [*command, *args, "--base-dir", str(base_dir)],
+        env={**os.environ, "ELECTRON_RUN_AS_NODE": "1"},
+        capture_output=True, text=True, timeout=60,
     )
-    return json.loads(result.stdout)
+    if result.returncode:
+        # stderr only: stdout is where a sign-in token is printed.
+        raise RuntimeError(f"t3 {' '.join(args[:3])} exited {result.returncode}: "
+                           f"{result.stderr.strip()[-600:]}")
+    return result.stdout
+
+
+@contextlib.contextmanager
+def thread_tools(config):
+    """A short-lived MCP sign-in on the running server, the one "t3 thread" uses."""
+    base_dir = Path(config["database"]).parent.parent
+    command, origin = server_command(base_dir)
+    session = json.loads(run_t3(
+        command, base_dir, "auth", "session", "issue", "--subject", "mcp-client",
+        "--scope", "orchestration:read", "--scope", "orchestration:operate",
+        "--ttl", "5m", "--label", "SISO thread groups", "--json",
+    ))
+    headers = {
+        "content-type": "application/json",
+        "accept": "application/json, text/event-stream",
+        "authorization": f"Bearer {session['token']}",
+    }
+    count = 0
+
+    def post(method, params=None, notify=False):
+        nonlocal count
+        message = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            message["params"] = params
+        if not notify:
+            count += 1
+            message["id"] = count
+        request = urllib.request.Request(f"{origin}/mcp", json.dumps(message).encode(), headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            body = response.read().decode()
+            if response.headers.get("mcp-session-id"):
+                headers["mcp-session-id"] = response.headers["mcp-session-id"]
+        if notify:
+            return None
+        lines = [body] if body.startswith("{") else [
+            line[5:] for line in body.splitlines() if line.startswith("data:")
+        ]
+        for reply in map(json.loads, lines):
+            if reply.get("id") == count:
+                if "error" in reply:
+                    raise ToolError(f"{method}: {reply['error'].get('message')}")
+                return reply["result"]
+        raise ToolError(f"{method}: no reply from T3")
+
+    def call(tool, args):
+        result = post("tools/call", {"name": tool, "arguments": args})
+        if result.get("isError"):
+            text = " ".join(part.get("text", "") for part in result.get("content", []))
+            raise ToolError(f"{tool}: {text[:300]}")
+        return result["structuredContent"]
+
+    try:
+        post("initialize", {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "siso-thread-groups", "version": "1"},
+        })
+        post("notifications/initialized", notify=True)
+        yield call
+    finally:
+        run_t3(command, base_dir, "auth", "session", "revoke", session["sessionId"])
+
+
+def apply_jobs(jobs, call):
+    """Read the shelf again before each write. Only membership and pins are changed.
+
+    Pinning a settled or snoozed thread promotes it into the inbox, so never infer
+    its state from the previous scan.
+    """
+    names, done = {}, []
+
+    def read(job):
+        settled = job.get("action") == "flatten"
+        scope = {"projectId": job["projectId"]} if settled else {"allProjects": True}
+        cursor = 0
+        while cursor is not None:
+            page = call("t3_thread_list", {
+                **scope, "includeSubagents": False, "settled": settled,
+                "cursor": cursor, "limit": 100,
+            })
+            for row in page["threads"]:
+                if row.get("group"):
+                    names[row["group"]["id"]] = row["group"]["name"]
+            for row in page["threads"]:
+                if row["threadId"] == job["threadId"]:
+                    if (row["projectId"] != job["projectId"] or row["snoozed"]
+                            or row["settled"] != settled):
+                        return None
+                    return row
+            cursor = page["nextCursor"]
+        return None
+
+    def change(tool, **args):
+        group = args.get("group")
+        if group and group["id"] in names:
+            args["group"] = {**group, "name": names[group["id"]]}
+        try:
+            call(tool, args)
+        except ToolError as error:
+            logging.warning("T3 declined %s", error)
+            return False
+        return True
+
+    for job in jobs:
+        thread_id, group, action = job["threadId"], job["group"], job.get("action", "group")
+        row = read(job)
+        if not row:
+            continue
+        current = (row.get("group") or {}).get("id")
+        if action == "flatten":
+            if current == group["id"] and not change(
+                    "t3_thread_group", threadId=thread_id, action="ungroup"):
+                continue
+        elif action in ("pin", "raise"):
+            if current != group["id"] or row["pinned"] != (action == "raise"):
+                continue
+            if row["pinned"]:
+                if not change("t3_thread_organize", threadId=thread_id, action="unpin"):
+                    continue
+                row = read(job)
+                if not row or (row.get("group") or {}).get("id") != group["id"] or row["pinned"]:
+                    continue
+            if not change("t3_thread_organize", threadId=thread_id, action="pin"):
+                continue
+        elif not row.get("group") and action in ("group", "restore"):
+            if not change("t3_thread_group", threadId=thread_id, action="group", group=group):
+                continue
+        done.append(thread_id)
+    return done
+
+
+def apply(config, items):
+    with thread_tools(config) as call:
+        return apply_jobs(items, call)
 
 
 def save_state(path, state):
@@ -209,8 +362,8 @@ def main():
                 print(f"Processed {count} thread changes", flush=True)
             delay = POLL_SECONDS
         except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
-            # E.g. a server restart between list and group. Never log user text or raw tool output.
-            logging.warning("Thread grouping paused (%s)", type(exc).__name__)
+            # E.g. a server restart between list and group. Say what failed; never a token.
+            logging.warning("Thread grouping paused: %s: %s", type(exc).__name__, exc)
             if args.once:
                 return 1
             delay = min(max(delay * 2, 30), 300)

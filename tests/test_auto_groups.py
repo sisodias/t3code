@@ -1,6 +1,7 @@
 import json
 import runpy
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -207,3 +208,62 @@ class Grouping(unittest.TestCase):
             step(self.cfg, self.path, NOW + 90, Mock(side_effect=OSError))
         self.scan(100)
         self.assertEqual(self.writes, [("first", "siso")])
+
+
+GROUP = {"id": "bedrock", "name": "Bedrock"}
+OTHER = {"id": "another", "name": "Another"}
+ACTIVE = {"threadId": "a", "projectId": "work", "settled": False, "snoozed": False,
+          "pinned": False, "group": GROUP}
+UNPIN, PIN = ("t3_thread_organize", "unpin"), ("t3_thread_organize", "pin")
+
+
+def writes(action, *states):
+    """The writes made when successive fresh reads of the thread return these states."""
+    states, calls = list(states), []
+
+    def call(name, args):
+        if name != "t3_thread_list":
+            calls.append((name, args["action"]))
+            return {}
+        row = states.pop(0)
+        return {"threads": [row] if row else [], "nextCursor": None}
+
+    job = {"action": action, "projectId": "work", "threadId": "a", "group": GROUP}
+    tool["apply_jobs"]([job], call)
+    return calls
+
+
+class Client(unittest.TestCase):
+    def test_flatten_only_the_intended_settled_group(self):
+        settled = {**ACTIVE, "settled": True}
+        self.assertEqual(writes("flatten", settled), [("t3_thread_group", "ungroup")])
+        for row in (ACTIVE, {**settled, "group": OTHER}, {**settled, "projectId": "elsewhere"}):
+            self.assertEqual(writes("flatten", row), [])
+
+    def test_reopen_restores_once_with_user_choices_first(self):
+        free = {**ACTIVE, "group": None}
+        self.assertEqual(writes("restore", free), [("t3_thread_group", "group")])
+        for row in ({**ACTIVE, "group": OTHER}, {**free, "snoozed": True},
+                    {**free, "settled": True}):
+            self.assertEqual(writes("restore", row), [])
+
+    def test_only_a_live_member_of_the_group_takes_a_pin(self):
+        self.assertEqual(writes("pin", ACTIVE), [PIN])
+        for change in ({"settled": True}, {"snoozed": True}, {"pinned": True},
+                       {"group": None}, {"group": OTHER}, {"projectId": "other"}):
+            self.assertEqual(writes("pin", {**ACTIVE, **change}), [])
+
+    def test_recheck_between_unpin_and_pin(self):
+        pinned = {**ACTIVE, "pinned": True}
+        self.assertEqual(writes("raise", pinned, ACTIVE), [UNPIN, PIN])
+        for row in (None, {**ACTIVE, "settled": True}, {**ACTIVE, "snoozed": True},
+                    {**ACTIVE, "group": None}, {**ACTIVE, "projectId": "other"}):
+            self.assertEqual(writes("raise", pinned, row), [UNPIN])
+
+    def test_a_failed_command_says_why_and_never_prints_its_stdout(self):
+        script = "import sys; print('secret-token'); sys.exit('schema mismatch')"
+        with self.assertRaises(RuntimeError) as caught:
+            tool["run_t3"]([sys.executable, "-c", script], Path("/nowhere"),
+                           "auth", "session", "issue")
+        self.assertIn("t3 auth session issue exited 1: schema mismatch", str(caught.exception))
+        self.assertNotIn("secret-token", str(caught.exception))
