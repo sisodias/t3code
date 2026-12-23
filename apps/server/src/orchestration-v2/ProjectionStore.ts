@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
+import * as ThreadArchive from "./ThreadArchive.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -3134,6 +3135,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   ProjectionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const archive = yield* ThreadArchive.ThreadArchive;
     const digests = yield* Digest.Digest;
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
@@ -13975,7 +13977,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       for (const row of rows.threadRows) {
         const state = yield* shellThreadStateFromRow({
           row,
-          itemCount: itemCounts.get(row.thread_id) ?? 0,
+          itemCount: archive.itemCount(row.thread_id) ?? itemCounts.get(row.thread_id) ?? 0,
           ...background,
         });
         let visibleItemCount = state.itemCount;
@@ -14757,6 +14759,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ) =>
       (...args: Args): Effect.Effect<A, E, R> =>
         method(...args).pipe(NodeSqliteClient.readOnly);
+    // For reads of a thread's items or nodes: an archived thread's rows come back first.
+    const ensureLive = (threadId: ThreadId) =>
+      archive
+        .ensureLive(threadId)
+        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+    const readHistory =
+      <Args extends ReadonlyArray<unknown>, A, E, R>(
+        method: (threadId: ThreadId, ...args: Args) => Effect.Effect<A, E, R>,
+      ) =>
+      (threadId: ThreadId, ...args: Args): Effect.Effect<A, E | ProjectionStoreReadError, R> =>
+        Effect.andThen(ensureLive(threadId), readOnReader(method)(threadId, ...args));
+    const readHistoryOf =
+      <Input extends { readonly threadId: ThreadId }, A, E, R>(
+        method: (input: Input) => Effect.Effect<A, E, R>,
+      ) =>
+      (input: Input): Effect.Effect<A, E | ProjectionStoreReadError, R> =>
+        Effect.andThen(ensureLive(input.threadId), readOnReader(method)(input));
 
     return {
       apply: (event) => apply(event),
@@ -14790,18 +14809,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadLinkMetadata: readOnReader(getThreadLinkMetadata),
       getThreadWorktreePaths: readOnReader(getThreadWorktreePaths),
       getOpenRemoteDelegatedTasks: getOpenRemoteDelegatedTasks.pipe(NodeSqliteClient.readOnly),
-      getThreadProjection: readOnReader(getThreadProjection),
-      getTurnStartContext: readOnReader(getTurnStartContext),
-      getHandoffItems: readOnReader(getHandoffItems),
-      getBoundedHandoffItems: readOnReader(getBoundedHandoffItems),
-      getPullRequestThreadContext: readOnReader(getPullRequestThreadContext),
-      sumTurnStartHistory: readOnReader(sumTurnStartHistory),
-      getTurnStartHistory: readOnReader(getTurnStartHistory),
-      getNodeErrorItems: readOnReader(getNodeErrorItems),
-      getProviderSwitchHistory: readOnReader(getProviderSwitchHistory),
-      getTurnItemTail: readOnReader(getTurnItemTail),
-      getInheritedBackgroundTurnItems: readOnReader(getInheritedBackgroundTurnItems),
-      getRuntimeRecoveryProjection: readOnReader(getRuntimeRecoveryProjection),
+      getThreadProjection: readHistory(getThreadProjection),
+      getTurnStartContext: readHistory(getTurnStartContext),
+      getHandoffItems: readHistory(getHandoffItems),
+      getBoundedHandoffItems: readHistory(getBoundedHandoffItems),
+      getPullRequestThreadContext: readHistory(getPullRequestThreadContext),
+      sumTurnStartHistory: readHistory(sumTurnStartHistory),
+      getTurnStartHistory: readHistory(getTurnStartHistory),
+      getNodeErrorItems: readHistory(getNodeErrorItems),
+      getProviderSwitchHistory: readHistory(getProviderSwitchHistory),
+      getTurnItemTail: readHistory(getTurnItemTail),
+      getInheritedBackgroundTurnItems: readHistoryOf(getInheritedBackgroundTurnItems),
+      getRuntimeRecoveryProjection: readHistory(getRuntimeRecoveryProjection),
       getRunningTurnContext: readOnReader(getRunningTurnContext),
       getThreadProviderContext: readOnReader(getThreadProviderContext),
       getRuntimeResponseContext: readOnReader(getRuntimeResponseContext),
@@ -14809,33 +14828,38 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getCheckpointScopeCwds: readOnReader(getCheckpointScopeCwds),
       getRestoreIsolationThreads: readOnReader(getRestoreIsolationThreads),
       getCheckpointRefresh: readOnReader(getCheckpointRefresh),
-      getCheckpointCaptureContext: readOnReader(getCheckpointCaptureContext),
-      getCheckpointRollbackContext: readOnReader(getCheckpointRollbackContext),
+      getCheckpointCaptureContext: readHistory(getCheckpointCaptureContext),
+      getCheckpointRollbackContext: readHistory(getCheckpointRollbackContext),
       getRunMessage: readOnReader(getRunMessage),
       getDelegatedChildControls: readOnReader(getDelegatedChildControls),
       getRun: readOnReader(getRun),
       canStartQueuedRun: readOnReader(canStartQueuedRun),
       getHeldQueuedRuns: readOnReader(getHeldQueuedRuns),
       getPendingNativeRequests: readOnReader(getPendingNativeRequests),
-      hasUnpairedRunInterruptRequest: readOnReader(hasUnpairedRunInterruptRequest),
+      hasUnpairedRunInterruptRequest: readHistory(hasUnpairedRunInterruptRequest),
       hasRunInterruptRequest: readOnReader(hasRunInterruptRequest),
       getRunProviderRecords: readOnReader(getRunProviderRecords),
       getRunCardRecords: readOnReader(getRunCardRecords),
       isNodeStored: readOnReader(isNodeStored),
       getMessageCount: readOnReader(getMessageCount),
-      getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
+      getTranscriptByteFloor: readHistory(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),
       listAppOwnedChildThreadIds: readOnReader(listAppOwnedChildThreadIds),
       findAppOwnedTaskThreadId: readOnReader(findAppOwnedTaskThreadId),
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),
-      getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),
-      getTurnItem: readOnReader(getTurnItem),
+      getNextTurnItemOrdinal: readHistory(getNextTurnItemOrdinal),
+      getTurnItem: readHistoryOf(getTurnItem),
       getMessagesById: readOnReader(getMessagesById),
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
       getThreadRecords: (threadId, fields, filter) =>
-        getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
+        Effect.andThen(
+          fields.some((field) => field === "turnItems" || field === "nodes")
+            ? ensureLive(threadId)
+            : Effect.void,
+          getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
+        ),
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
@@ -14843,13 +14867,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getLimitRecoveryWakeAt: readOnReader(getLimitRecoveryWakeAt),
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
-      getThreadSnapshot: readOnReader(getThreadSnapshot),
-      getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
-      getTimelinePage: readOnReader(getTimelinePage),
-      getThreadHistoryPage: readOnReader(getThreadHistoryPage),
-      searchThread: readOnReader(searchThread),
-      searchThreadStream,
-      getThreadAttachmentIds: readOnReader(getThreadAttachmentIds),
+      getThreadSnapshot: readHistory(getThreadSnapshot),
+      getThreadSnapshotWindow: readHistory(getThreadSnapshotWindow),
+      getTimelinePage: readHistory(getTimelinePage),
+      getThreadHistoryPage: readHistory(getThreadHistoryPage),
+      searchThread: readHistoryOf(searchThread),
+      searchThreadStream: (input) =>
+        Stream.unwrap(Effect.as(ensureLive(input.threadId), searchThreadStream(input))),
+      getThreadAttachmentIds: readHistory(getThreadAttachmentIds),
       isRunShownByLiveFork: readOnReader(isRunShownByLiveFork),
     } satisfies ProjectionStoreV2Shape;
   }),
