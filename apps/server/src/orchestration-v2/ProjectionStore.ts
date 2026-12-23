@@ -14759,23 +14759,30 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       ) =>
       (...args: Args): Effect.Effect<A, E, R> =>
         method(...args).pipe(NodeSqliteClient.readOnly);
-    // For reads of a thread's items or nodes: an archived thread's rows come back first.
-    const ensureLive = (threadId: ThreadId) =>
-      archive
-        .ensureLive(threadId)
-        .pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })));
+    // For reads of a thread's items or nodes: an archived thread's rows come back first. A live
+    // thread's read is returned as it is, so it takes no extra step.
+    const afterRestore = <A, E, R>(
+      threadId: ThreadId,
+      read: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E | ProjectionStoreReadError, R> =>
+      archive.itemCount(threadId) === undefined
+        ? read
+        : archive.ensureLive(threadId).pipe(
+            Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
+            Effect.andThen(read),
+          );
     const readHistory =
       <Args extends ReadonlyArray<unknown>, A, E, R>(
         method: (threadId: ThreadId, ...args: Args) => Effect.Effect<A, E, R>,
       ) =>
       (threadId: ThreadId, ...args: Args): Effect.Effect<A, E | ProjectionStoreReadError, R> =>
-        Effect.andThen(ensureLive(threadId), readOnReader(method)(threadId, ...args));
+        afterRestore(threadId, readOnReader(method)(threadId, ...args));
     const readHistoryOf =
       <Input extends { readonly threadId: ThreadId }, A, E, R>(
         method: (input: Input) => Effect.Effect<A, E, R>,
       ) =>
       (input: Input): Effect.Effect<A, E | ProjectionStoreReadError, R> =>
-        Effect.andThen(ensureLive(input.threadId), readOnReader(method)(input));
+        afterRestore(input.threadId, readOnReader(method)(input));
 
     return {
       apply: (event) => apply(event),
@@ -14854,12 +14861,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getMessagesById: readOnReader(getMessagesById),
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
       getThreadRecords: (threadId, fields, filter) =>
-        Effect.andThen(
-          fields.some((field) => field === "turnItems" || field === "nodes")
-            ? ensureLive(threadId)
-            : Effect.void,
-          getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
-        ),
+        fields.some((field) => field === "turnItems" || field === "nodes")
+          ? afterRestore(
+              threadId,
+              getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
+            )
+          : getThreadRecords(threadId, fields, filter).pipe(NodeSqliteClient.readOnly),
       getRuntimeRequest: readOnReader(getRuntimeRequest),
       getPlan: readOnReader(getPlan),
       getProviderControlContext: readOnReader(getProviderControlContext),
@@ -14873,7 +14880,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getThreadHistoryPage: readHistory(getThreadHistoryPage),
       searchThread: readHistoryOf(searchThread),
       searchThreadStream: (input) =>
-        Stream.unwrap(Effect.as(ensureLive(input.threadId), searchThreadStream(input))),
+        archive.itemCount(input.threadId) === undefined
+          ? searchThreadStream(input)
+          : Stream.unwrap(afterRestore(input.threadId, Effect.succeed(searchThreadStream(input)))),
       getThreadAttachmentIds: readHistory(getThreadAttachmentIds),
       isRunShownByLiveFork: readOnReader(isRunShownByLiveFork),
     } satisfies ProjectionStoreV2Shape;

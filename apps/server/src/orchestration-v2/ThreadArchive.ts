@@ -43,14 +43,17 @@ export interface ThreadArchiveShape {
   readonly run: (
     betweenPages?: Effect.Effect<void>,
   ) => Effect.Effect<{ readonly archived: number; readonly removedRows: number }>;
-  /** Puts an archived thread's rows back. Costs one Map lookup when the thread is not archived. */
+  /** Puts an archived thread's rows back. Does nothing when they are live. */
   readonly ensureLive: (threadId: ThreadId) => Effect.Effect<void, ThreadArchiveError>;
   /** What the thread list counts for an archived thread; undefined when its rows are live. */
   readonly itemCount: (threadId: string) => number | undefined;
-  /** Restores every archived thread these events write into. Thread settings need no history. */
-  readonly ensureWritable: (
+  /**
+   * The archived threads these events write into, to restore first. Synchronous, so a write to a
+   * live thread takes no extra step. Thread settings need no history.
+   */
+  readonly archivedTargets: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
-  ) => Effect.Effect<void, ThreadArchiveError>;
+  ) => ReadonlyArray<ThreadId>;
 }
 
 /** Inert unless the server's database layer provides it, so in-memory stores never archive. */
@@ -61,7 +64,7 @@ export const ThreadArchive = Context.Reference<ThreadArchiveShape>(
       run: () => Effect.succeed({ archived: 0, removedRows: 0 }),
       ensureLive: () => Effect.void,
       itemCount: () => undefined,
-      ensureWritable: () => Effect.void,
+      archivedTargets: () => [],
     }),
   },
 );
@@ -712,13 +715,12 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
         run,
         ensureLive,
         itemCount: (threadId) => archived.get(threadId),
-        // Runs for every stored event, so it stays untraced.
-        ensureWritable: Effect.fnUntraced(function* (events) {
-          if (archived.size === 0) return;
-          for (const event of events) {
-            if (!event.type.startsWith("thread.")) yield* ensureLive(event.threadId);
-          }
-        }),
+        archivedTargets: (events) =>
+          archived.size === 0
+            ? []
+            : events
+                .filter((event) => archived.has(event.threadId) && !event.type.startsWith("thread."))
+                .map((event) => event.threadId),
       };
     }),
   );
