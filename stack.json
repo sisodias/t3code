@@ -376,6 +376,26 @@
           ]
         }
       ]
+    },
+    {
+      "name": "settled-thread-archive",
+      "branch": "siso/settled-thread-retention",
+      "base": "upstream",
+      "why": "T3's database never let a finished thread's steps go: 10.8 GB on the Mini in six weeks (23 Dec 2026). A thread settled or archived for 30 days now has its steps written to a zstd file on the vault, read back and checksummed, and only then removed; opening or messaging it brings them back. Running, unsettled, pinned and snoozed threads are never touched. Replaces fork PR 30, which was never in this stack.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/ThreadArchive.test.ts",
+            "src/persistence/DatabaseStorage.test.ts",
+            "src/orchestration-v2/ProjectionStore.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
