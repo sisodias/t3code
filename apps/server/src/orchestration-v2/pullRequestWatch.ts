@@ -63,6 +63,7 @@ export function evaluatePullRequestWatch(
     | "author"
     | "rebaseRequired"
     | "mergeQueueRemoval"
+    | "autoMergeEnabled"
   >,
   remarks: ReadonlyArray<PullRequestComment> | null,
   now: number,
@@ -210,6 +211,15 @@ export function evaluatePullRequestWatch(
         : required.length > 0
           ? gateNames
           : [...new Set([...told, ...gateNames])];
+    // The host lands a queued pull request itself, so its passed checks leave nothing to do: the
+    // merge, a failure, a conflict or a removal wakes. It stays untold, for when auto-merge is off.
+    const landing = changes.findIndex((change) => change.kind === "checks-passed");
+    if (detail.autoMergeEnabled === true && landing >= 0) {
+      changes.splice(landing, 1);
+      passed = headMoved ? false : watch.passed;
+      passedChecks = headMoved ? [] : watch.passedChecks;
+      owedChecks = owedBefore;
+    }
   }
 
   // Only a head never read with checks waits for them; a legacy watch's clock starts at its next

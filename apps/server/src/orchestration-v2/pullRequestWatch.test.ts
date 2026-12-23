@@ -103,6 +103,38 @@ ${status}
 </details>`;
 
 describe("evaluatePullRequestWatch", () => {
+  it("does not wake for passed checks while the host lands the pull request itself", () => {
+    const required = (name: string, status: PullRequestCheck["status"]) => ({
+      ...check(name, status),
+      required: true,
+    });
+    const queued = { autoMergeEnabled: true };
+    const green = { checks: [required("fast", "success"), required("certified", "success")] };
+
+    const early = evaluatePullRequestWatch(
+      watch(),
+      detail({ ...queued, checks: [required("fast", "success")] }),
+      noRemarks,
+    );
+    assert.deepEqual(early.changes, []);
+    const passed = evaluatePullRequestWatch(early.next, detail({ ...queued, ...green }), noRemarks);
+    assert.deepEqual(passed.changes, []);
+
+    // Everything that needs the agent still wakes it.
+    assert.deepEqual(
+      evaluatePullRequestWatch(
+        passed.next,
+        detail({ ...queued, checks: [required("fast", "failure")], mergeability: "conflicting" }),
+        noRemarks,
+      ).changes.map((change) => change.kind),
+      ["checks-failed", "conflicting"],
+    );
+    // Taken out of auto-merge, the pass is news after all, once.
+    const off = evaluatePullRequestWatch(passed.next, detail(green), noRemarks);
+    assert.deepEqual(off.changes, [{ kind: "checks-passed", count: 2, required: true }]);
+    assert.deepEqual(evaluatePullRequestWatch(off.next, detail(green), noRemarks).changes, []);
+  });
+
   it.each(["pending"] as const)("reports a required rebase once with %s CI", (status) => {
     const blocked = detail({
       mergeability: "unknown",
