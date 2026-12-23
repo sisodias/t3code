@@ -357,6 +357,25 @@
           ]
         }
       ]
+    },
+    {
+      "name": "quiet-queued-watch",
+      "branch": "siso/quiet-queued-watch",
+      "base": "upstream",
+      "why": "An agent that had queued a pull request was woken for every passed check, though GitHub lands it by itself: about 20 of the 44 alerts one agent got in a night (22 Dec 2026). The merge, a failure, a conflict or a removal from the queue still wakes it.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/pullRequestWatch.test.ts",
+            "src/orchestration-v2/PullRequestWatchReactor.test.ts"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
