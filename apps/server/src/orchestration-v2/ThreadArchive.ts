@@ -3,7 +3,6 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeStream from "node:stream";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeZlib from "node:zlib";
 import type { OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
@@ -200,10 +199,13 @@ async function* splitLines(chunks: AsyncIterable<Buffer>) {
   if (pending.length > 0) throw new Error("The archive ends in the middle of a row");
 }
 
-const decompressed = (bytes: Uint8Array) =>
-  NodeStream.Readable.from([bytes]).compose(
-    NodeZlib.createZstdDecompress(),
-  ) as AsyncIterable<Buffer>;
+const decompressed = (bytes: Uint8Array): AsyncIterable<Buffer> => {
+  const stream = NodeZlib.createZstdDecompress();
+  // A cut-off file errors while the iterator reads; unheard, that error would end the server.
+  stream.on("error", () => {});
+  stream.end(bytes);
+  return stream;
+};
 
 const contentHash = async (bytes: Uint8Array) => {
   const hash = NodeCrypto.createHash("sha256");
@@ -550,7 +552,7 @@ export const layer: Layer.Layer<
         const insert = (table: string, rows: ReadonlyArray<Row>) =>
           rows.length === 0
             ? Effect.void
-            : sql`INSERT OR IGNORE INTO ${sql(table)} ${sql.insert(rows as Array<any>)}`;
+            : sql`INSERT OR IGNORE INTO ${sql(table)} ${sql.insert(rows as Array<Record<string, string | number | null>>)}`;
         const lines = splitLines(decompressed(bytes));
         let table = "";
         let batch: Array<Row> = [];
