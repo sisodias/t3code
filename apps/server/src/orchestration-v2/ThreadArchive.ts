@@ -291,7 +291,8 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
       });
 
       const field = (path: string) => sql`json_extract(t.payload_json, ${path})`;
-      const eligible = (cutoff: string) => sql`
+      // Reads the thread row alone, so listing candidates stays cheap on a large database.
+      const settled = (cutoff: string) => sql`
       t.deleted_at IS NULL
       AND t.updated_at < ${cutoff}
       AND (t.archived_at < ${cutoff} OR ${field("$.settledAt")} < ${cutoff})
@@ -299,13 +300,18 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
       AND ${field("$.snoozedUntil")} IS NULL
       AND ${field("$.settledOverride")} IS NOT 'active'
       AND coalesce(${field("$.handoff.state")}, '') NOT IN ('pending', 'departing')
+    `;
+      const eligible = (cutoff: string) => sql`
+      ${settled(cutoff)}
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
         WHERE thread_id = t.thread_id
           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting'))
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes
         WHERE thread_id = t.thread_id AND status IN ('pending', 'starting', 'running', 'waiting'))
+      -- A tool left "running" by a run that ended is a stale status; the checks around this one
+      -- say whether the thread runs. One waiting for an answer still needs its row.
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items
-        WHERE thread_id = t.thread_id AND status IN ('pending', 'running', 'waiting'))
+        WHERE thread_id = t.thread_id AND status = 'waiting')
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns
         WHERE thread_id = t.thread_id AND status IN ('starting', 'running', 'waiting'))
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runtime_requests
@@ -493,6 +499,16 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
         settings: { readonly target: string; readonly store: Store },
         betweenPages: Effect.Effect<void>,
       ) {
+        const candidate = yield* sql`
+          SELECT 1 FROM orchestration_v2_projection_threads AS t
+          WHERE t.thread_id = ${threadId} AND ${eligible(cutoff)}
+            AND (EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items
+                WHERE thread_id = t.thread_id AND type NOT IN ${sql.in(LISTED_ITEM_TYPES)})
+              OR EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes
+                WHERE thread_id = t.thread_id))
+        `.pipe(NodeSqliteClient.readOnly);
+        yield* betweenPages;
+        if (candidate.length === 0) return false;
         const before = (yield* fingerprint(threadId).pipe(NodeSqliteClient.readOnly))[0]?.value;
         const { bytes, sha256 } = yield* pack(threadId, betweenPages);
         const now = yield* DateTime.now;
@@ -671,14 +687,10 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
           // A thread someone reopened stays for another full period.
           const threads = yield* sql<{ readonly thread_id: string }>`
           SELECT t.thread_id FROM orchestration_v2_projection_threads AS t
-          WHERE ${eligible(cutoff)}
+          WHERE ${settled(cutoff)}
             AND NOT EXISTS (SELECT 1 FROM siso_thread_archives AS entry
               WHERE entry.thread_id = t.thread_id
                 AND (entry.state <> 'live' OR entry.restored_at >= ${cutoff}))
-            AND (EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items
-                WHERE thread_id = t.thread_id AND type NOT IN ${sql.in(LISTED_ITEM_TYPES)})
-              OR EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes
-                WHERE thread_id = t.thread_id))
           ORDER BY t.updated_at
         `.pipe(NodeSqliteClient.readOnly);
           for (const { thread_id: threadId } of threads) {

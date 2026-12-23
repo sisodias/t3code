@@ -200,22 +200,26 @@ it.effect("live, running, unsettled, pinned and shown threads stay whatever thei
       status: "running",
     });
     yield* sink.write({ events: [runEvent("event:running:live", "run.created", run)] });
-    const openItem = yield* seed("open-item");
-    yield* sink.write({
-      events: [
-        turnItemUpdatedEvent(
-          "event:open-item:live",
-          makeDynamicToolItem(openItem, TurnItemId.make("item:open-item:0"), now, {
-            status: "running",
-            runId: RunId.make("run:open-item"),
-          }),
-        ),
-      ],
+    const markItem = Effect.fnUntraced(function* (name: string, status: "running" | "waiting") {
+      const id = yield* seed(name);
+      yield* sink.write({
+        events: [
+          turnItemUpdatedEvent(
+            `event:${name}:marked`,
+            makeDynamicToolItem(id, TurnItemId.make(`item:${name}:0`), now, {
+              status,
+              runId: RunId.make(`run:${name}`),
+            }),
+          ),
+        ],
+      });
+      return id;
     });
+    const waiting = yield* markItem("waiting", "waiting");
     const kept = [
       source,
       running,
-      openItem,
+      waiting,
       yield* seed("unsettled", { settledAt: null }),
       yield* seed("kept-active", { settledOverride: "active" }),
       yield* seed("pinned", { pinnedAt: now }),
@@ -227,11 +231,14 @@ it.effect("live, running, unsettled, pinned and shown threads stay whatever thei
       }),
     ];
     const archivedOnly = yield* seed("archived", { settledAt: null, archivedAt: now });
+    // Its run completed; the tool's status was simply never closed.
+    const staleTool = yield* markItem("stale-tool", "running");
     yield* TestClock.adjust("400 days");
-    assert.equal((yield* archive.run()).archived, 1);
+    assert.equal((yield* archive.run()).archived, 2);
     assert.deepEqual(yield* count(archivedOnly), EMPTY);
+    assert.deepEqual(yield* count(staleTool), EMPTY);
     for (const id of kept) assert.deepEqual(yield* count(id), FULL, id);
-    assert.lengthOf(filesIn(folder), 1);
+    assert.lengthOf(filesIn(folder), 2);
   }).pipe(Effect.provide(layerTest)),
 );
 
