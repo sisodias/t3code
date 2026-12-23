@@ -719,7 +719,9 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
           archived.size === 0
             ? []
             : events
-                .filter((event) => archived.has(event.threadId) && !event.type.startsWith("thread."))
+                .filter(
+                  (event) => archived.has(event.threadId) && !event.type.startsWith("thread."),
+                )
                 .map((event) => event.threadId),
       };
     }),
