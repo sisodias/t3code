@@ -273,7 +273,7 @@ exec sh -c "$script"
 `,
       { mode: 0o755 },
     );
-    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    vi.stubEnv("PATH", `${bin}:${(yield* HostProcess.Environment).PATH}`);
     NodeFS.writeFileSync(NodePath.join(bin, "cut"), "");
     const id = yield* seed("old");
     const before = yield* projections.getThreadProjection(id);
@@ -349,7 +349,7 @@ it.effect("an interrupted removal finishes later, and a damaged file is refused"
     yield* TestClock.adjust("31 days");
     // Stops at the first pause after rows began to leave.
     const stopMidway = Effect.gen(function* () {
-      if ((yield* count(id).pipe(Effect.orDie)).items < ITEMS) yield* Effect.interrupt;
+      if ((yield* count(id).pipe(Effect.orDie)).items < ITEMS) return yield* Effect.interrupt;
     }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
     yield* Effect.exit(archive.run(stopMidway));
     const partial = yield* count(id);

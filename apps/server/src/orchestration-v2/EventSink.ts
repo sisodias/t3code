@@ -1004,25 +1004,25 @@ const layerBase: Layer.Layer<
       Effect.andThen(
         archive.ensureWritable(events),
         commitThenPublish(
-        projectedThreadIds(events),
-        Effect.gen(function* () {
-          const rows = yield* readStoredPayload;
-          if (rows[0]?.payload_json !== expectedJson) {
-            return {
-              committed: false as const,
-              storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
-            };
-          }
+          projectedThreadIds(events),
+          Effect.gen(function* () {
+            const rows = yield* readStoredPayload;
+            if (rows[0]?.payload_json !== expectedJson) {
+              return {
+                committed: false as const,
+                storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+              };
+            }
 
-          const normalized = yield* normalizeEvents(events);
-          const storedEvents = yield* eventStore.append({ events: normalized });
-          const outcomes = yield* applyStoredEvents(storedEvents);
-          return { committed: true as const, storedEvents, outcomes };
-        }),
-        (result) =>
-          result.committed
-            ? publishStoredEvents(result.storedEvents, result.outcomes)
-            : Effect.void,
+            const normalized = yield* normalizeEvents(events);
+            const storedEvents = yield* eventStore.append({ events: normalized });
+            const outcomes = yield* applyStoredEvents(storedEvents);
+            return { committed: true as const, storedEvents, outcomes };
+          }),
+          (result) =>
+            result.committed
+              ? publishStoredEvents(result.storedEvents, result.outcomes)
+              : Effect.void,
         ),
       );
 

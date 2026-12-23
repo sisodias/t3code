@@ -12810,7 +12810,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       for (const row of rows.threadRows) {
         const state = yield* shellThreadStateFromRow({
           row,
-          itemCount: itemCounts.get(row.thread_id) ?? 0,
+          itemCount: archive.itemCount(row.thread_id) ?? itemCounts.get(row.thread_id) ?? 0,
           ...background,
         });
         let visibleItemCount = state.itemCount;
