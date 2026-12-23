@@ -46,7 +46,7 @@ export interface ThreadArchiveShape {
   /** Puts an archived thread's rows back. Costs one Map lookup when the thread is not archived. */
   readonly ensureLive: (threadId: ThreadId) => Effect.Effect<void, ThreadArchiveError>;
   /** What the thread list counts for an archived thread; undefined when its rows are live. */
-  readonly itemCount: (threadId: ThreadId) => number | undefined;
+  readonly itemCount: (threadId: string) => number | undefined;
   /** Restores every archived thread these events write into. Thread settings need no history. */
   readonly ensureWritable: (
     events: ReadonlyArray<OrchestrationV2DomainEvent>,
