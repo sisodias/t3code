@@ -16,6 +16,7 @@ import {
   ThreadId,
   ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
+import * as ThreadArchive from "./ThreadArchive.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -333,6 +334,10 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const archive = yield* ThreadArchive.ThreadArchive;
+    // Before the write's transaction: reading the archive must not hold the writer.
+    const restoreThreads = (threadIds: ReadonlyArray<ThreadId>) =>
+      Effect.forEach(threadIds, archive.ensureLive, { discard: true });
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -765,6 +770,8 @@ const layerBase: Layer.Layer<
         "orchestration_v2.event_count": input.events.length,
         "orchestration_v2.thread_id": input.events[0]?.threadId ?? null,
       });
+      const archivedThreads = archive.archivedTargets(input.events);
+      if (archivedThreads.length > 0) yield* restoreThreads(archivedThreads);
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
@@ -915,6 +922,8 @@ const layerBase: Layer.Layer<
           "orchestration_v2.run_id": input.runId,
           "orchestration_v2.thread_id": input.threadId,
         });
+        const archivedThreads = archive.archivedTargets(input.events);
+        if (archivedThreads.length > 0) yield* restoreThreads(archivedThreads);
 
         return yield* commitThenPublish(
           [input.threadId, ...projectedThreadIds(input.events)],
@@ -1009,6 +1018,8 @@ const layerBase: Layer.Layer<
         "orchestration_v2.active_attempt_id": input.activeAttemptId,
         "orchestration_v2.expected_last_run_ordinal": input.expectedLastRunOrdinal,
       });
+      const archivedThreads = archive.archivedTargets(input.events);
+      if (archivedThreads.length > 0) yield* restoreThreads(archivedThreads);
 
       return yield* commitThenPublish(
         projectedThreadIds(input.events),
@@ -1064,27 +1075,33 @@ const layerBase: Layer.Layer<
       expectedJson: string,
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
     ) =>
-      commitThenPublish(
-        projectedThreadIds(events),
-        Effect.gen(function* () {
-          const rows = yield* readStoredPayload;
-          if (rows[0]?.payload_json !== expectedJson) {
-            return {
-              committed: false as const,
-              storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
-            };
-          }
+      Effect.suspend(() => {
+        const archivedThreads = archive.archivedTargets(events);
+        const commit = commitThenPublish(
+          projectedThreadIds(events),
+          Effect.gen(function* () {
+            const rows = yield* readStoredPayload;
+            if (rows[0]?.payload_json !== expectedJson) {
+              return {
+                committed: false as const,
+                storedEvents: [] as ReadonlyArray<OrchestrationV2StoredEvent>,
+              };
+            }
 
-          const normalized = yield* normalizeEvents(events);
-          const storedEvents = yield* eventStore.append({ events: normalized });
-          const outcomes = yield* applyStoredEvents(storedEvents);
-          return { committed: true as const, storedEvents, outcomes };
-        }),
-        (result) =>
-          result.committed
-            ? publishStoredEvents(result.storedEvents, result.outcomes)
-            : Effect.void,
-      );
+            const normalized = yield* normalizeEvents(events);
+            const storedEvents = yield* eventStore.append({ events: normalized });
+            const outcomes = yield* applyStoredEvents(storedEvents);
+            return { committed: true as const, storedEvents, outcomes };
+          }),
+          (result) =>
+            result.committed
+              ? publishStoredEvents(result.storedEvents, result.outcomes)
+              : Effect.void,
+        );
+        return archivedThreads.length > 0
+          ? Effect.andThen(restoreThreads(archivedThreads), commit)
+          : commit;
+      });
 
     const writeIfProviderThreadUnchangedEffect = Effect.fn(
       "orchestrationV2.EventSink.writeIfProviderThreadUnchanged",
@@ -1171,6 +1188,8 @@ const layerBase: Layer.Layer<
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
     ) {
+      const archivedThreads = archive.archivedTargets(input.events);
+      if (archivedThreads.length > 0) yield* restoreThreads(archivedThreads);
       const result = yield* commitThenPublish(
         [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {

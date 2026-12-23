@@ -16,6 +16,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
+import * as ThreadArchive from "../orchestration-v2/ThreadArchive.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
@@ -53,6 +54,7 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const archive = yield* ThreadArchive.ThreadArchive;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -176,6 +178,12 @@ const make = Effect.gen(function* () {
       sliceStarted = yield* Clock.monotonicTimeNanos;
     });
     const events = yield* maintenance.pruneEventStore(betweenPages);
+    // Before the optional step pruning below, which deletes without keeping a copy. Freed pages go
+    // back to the disk through the minute-by-minute reclaim.
+    const settled = yield* archive.run(betweenPages);
+    if (settled.archived > 0 || settled.removedRows > 0) {
+      yield* Effect.logInfo("Archived settled threads", settled);
+    }
     const { databaseBytes, reclaimableBytes } = yield* readPages;
     const steps = yield* Effect.scoped(
       Effect.gen(function* () {
