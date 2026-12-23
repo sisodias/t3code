@@ -215,11 +215,18 @@ it.effect("live, running, unsettled, pinned and shown threads stay whatever thei
       });
       return id;
     });
+    const markNode = Effect.fnUntraced(function* (name: string, runId: RunId | null) {
+      const id = yield* seed(name);
+      const node = makeNode(id, NodeId.make(`node:${name}`), now, { status: "running", runId });
+      yield* sink.write({ events: [nodeUpdatedEvent(`event:${name}:marked`, node)] });
+      return id;
+    });
     const waiting = yield* markItem("waiting", "waiting");
     const kept = [
       source,
       running,
       waiting,
+      yield* markNode("outside-a-run", null),
       yield* seed("unsettled", { settledAt: null }),
       yield* seed("kept-active", { settledOverride: "active" }),
       yield* seed("pinned", { pinnedAt: now }),
@@ -231,14 +238,16 @@ it.effect("live, running, unsettled, pinned and shown threads stay whatever thei
       }),
     ];
     const archivedOnly = yield* seed("archived", { settledAt: null, archivedAt: now });
-    // Its run completed; the tool's status was simply never closed.
+    // Their runs completed; the tool's and the to-do list's status was simply never closed.
     const staleTool = yield* markItem("stale-tool", "running");
+    const staleList = yield* markNode("stale-list", RunId.make("run:stale-list"));
     yield* TestClock.adjust("400 days");
-    assert.equal((yield* archive.run()).archived, 2);
+    assert.equal((yield* archive.run()).archived, 3);
     assert.deepEqual(yield* count(archivedOnly), EMPTY);
     assert.deepEqual(yield* count(staleTool), EMPTY);
+    assert.deepEqual(yield* count(staleList), EMPTY);
     for (const id of kept) assert.deepEqual(yield* count(id), FULL, id);
-    assert.lengthOf(filesIn(folder), 2);
+    assert.lengthOf(filesIn(folder), 3);
   }).pipe(Effect.provide(layerTest)),
 );
 

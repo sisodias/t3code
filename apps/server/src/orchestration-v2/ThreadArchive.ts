@@ -310,10 +310,13 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs
         WHERE thread_id = t.thread_id
           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting'))
-      AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes
-        WHERE thread_id = t.thread_id AND status IN ('pending', 'starting', 'running', 'waiting'))
-      -- A tool left "running" by a run that ended is a stale status; the checks around this one
-      -- say whether the thread runs. One waiting for an answer still needs its row.
+      -- A tool or to-do list left "running" by a run that ended is a stale status, and the check
+      -- above says every run ended. One waiting for an answer, or outside any run, still counts.
+      AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_nodes AS node
+        WHERE node.thread_id = t.thread_id
+          AND node.status IN ('pending', 'starting', 'running', 'waiting')
+          AND (node.status = 'waiting' OR NOT EXISTS (SELECT 1
+            FROM orchestration_v2_projection_runs WHERE run_id = node.run_id)))
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items
         WHERE thread_id = t.thread_id AND status = 'waiting')
       AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns
