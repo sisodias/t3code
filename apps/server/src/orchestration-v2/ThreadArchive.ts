@@ -285,7 +285,8 @@ export const layer: Layer.Layer<never, never, SqlClient.SqlClient | ServerConfig
           const present = yield* Effect.promise(() =>
             NodeFSP.stat(target).then(
               (stat) => stat.isDirectory(),
-              () => false,
+              // Present but refused, as macOS does without disk access: go on, so the pass says so.
+              (error) => error.code !== "ENOENT",
             ),
           );
           if (!present) return undefined;
