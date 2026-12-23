@@ -16,6 +16,7 @@ import {
   ThreadId,
   ThreadTokenUsageSnapshot,
 } from "@t3tools/contracts";
+import * as ThreadArchive from "./ThreadArchive.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -304,6 +305,7 @@ const layerBase: Layer.Layer<
   EventSinkV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const archive = yield* ThreadArchive.ThreadArchive;
     const threadViewers = yield* ThreadViewers.ThreadViewers;
     const commandReceipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
     const effectOutbox = yield* EffectOutbox.EffectOutboxV2;
@@ -719,6 +721,7 @@ const layerBase: Layer.Layer<
         "orchestration_v2.event_count": input.events.length,
         "orchestration_v2.thread_id": input.events[0]?.threadId ?? null,
       });
+      yield* archive.ensureWritable(input.events);
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
@@ -847,6 +850,7 @@ const layerBase: Layer.Layer<
           "orchestration_v2.run_id": input.runId,
           "orchestration_v2.thread_id": input.threadId,
         });
+        yield* archive.ensureWritable(input.events);
 
         return yield* commitThenPublish(
           [input.threadId, ...projectedThreadIds(input.events)],
@@ -941,6 +945,7 @@ const layerBase: Layer.Layer<
         "orchestration_v2.active_attempt_id": input.activeAttemptId,
         "orchestration_v2.expected_last_run_ordinal": input.expectedLastRunOrdinal,
       });
+      yield* archive.ensureWritable(input.events);
 
       return yield* commitThenPublish(
         projectedThreadIds(input.events),
@@ -996,7 +1001,9 @@ const layerBase: Layer.Layer<
       expectedJson: string,
       events: ReadonlyArray<OrchestrationV2DomainEvent>,
     ) =>
-      commitThenPublish(
+      Effect.andThen(
+        archive.ensureWritable(events),
+        commitThenPublish(
         projectedThreadIds(events),
         Effect.gen(function* () {
           const rows = yield* readStoredPayload;
@@ -1016,6 +1023,7 @@ const layerBase: Layer.Layer<
           result.committed
             ? publishStoredEvents(result.storedEvents, result.outcomes)
             : Effect.void,
+        ),
       );
 
     const writeIfProviderThreadUnchangedEffect = Effect.fn(
@@ -1103,6 +1111,7 @@ const layerBase: Layer.Layer<
     const commitCommandEffect = Effect.fn("orchestrationV2.EventSink.commitCommand")(function* (
       input: Parameters<EventSinkV2Shape["commitCommand"]>[0],
     ) {
+      yield* archive.ensureWritable(input.events);
       const result = yield* commitThenPublish(
         [input.threadId, ...projectedThreadIds(input.events)],
         Effect.gen(function* () {

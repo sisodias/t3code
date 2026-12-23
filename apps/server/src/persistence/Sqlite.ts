@@ -19,6 +19,7 @@ import {
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
+import * as ThreadArchive from "../orchestration-v2/ThreadArchive.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
 const WAL_SIZE_LIMIT_BYTES = 128 * 1024 * 1024;
@@ -180,7 +181,10 @@ const makeLayerConfig = <E, R>(
     }),
   );
 
-export const layerConfig = makeLayerConfig(layerFromPath);
+/** The archive travels with the database, so every store on this connection restores through it. */
+export const layerConfig = ThreadArchive.layer.pipe(
+  Layer.provideMerge(makeLayerConfig(layerFromPath)),
+);
 
 /** For CLI commands: pending migrations run only while no server owns the T3 home. */
 export const layerCliConfig = makeLayerConfig(
