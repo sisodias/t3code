@@ -2179,6 +2179,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         attemptCount: 1,
         availableAt: now,
         leaseOwner: "claim-cancellation-worker",
+        leaseExpiresAt: null,
         createdAt: now,
         updatedAt: now,
         completedAt: null,
@@ -2192,6 +2193,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
             ...claimedEffect,
             status: "cancelled" as const,
             leaseOwner: null,
+            leaseExpiresAt: null,
             completedAt: now,
           }),
         clearCancellation: () => Effect.void,
@@ -2801,6 +2803,240 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
           ),
         );
       }),
+  );
+
+  it.effect(
+    "always writes a future lease_expires_at on claim, rejects invalid lease durations, and clears it on settle",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const sql = yield* SqlClient.SqlClient;
+        const threadId = ThreadId.make("thread:foundation-lease-write-guard");
+        const workerId = "lease-write-guard-worker";
+        yield* outbox.enqueue([
+          {
+            id: "effect:foundation-lease-write-guard:1",
+            commandId: CommandId.make("command:foundation-lease-write-guard:1"),
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:foundation-lease-write-guard:1"),
+            },
+          },
+          {
+            id: "effect:foundation-lease-write-guard:2",
+            commandId: CommandId.make("command:foundation-lease-write-guard:2"),
+            threadId,
+            request: { type: "terminal.cleanup" },
+          },
+        ]);
+
+        for (const badDuration of [0, -100, Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+          const exit = yield* Effect.exit(
+            outbox.claimNext({ workerId, leaseDurationMs: badDuration }),
+          );
+          assert.isTrue(Exit.isFailure(exit));
+        }
+        const stillPending = yield* outbox.get("effect:foundation-lease-write-guard:1");
+        assert.equal(Option.getOrThrow(stillPending).status, "pending");
+
+        const beforeMs = DateTime.toEpochMillis(yield* DateTime.now);
+        const claimed = yield* outbox.claimNext({ workerId, leaseDurationMs: 60_000 });
+        assert.isTrue(Option.isSome(claimed));
+        if (Option.isNone(claimed)) return;
+        assert.isNotNull(claimed.value.leaseExpiresAt);
+        assert.isAbove(
+          DateTime.toEpochMillis(DateTime.makeUnsafe(claimed.value.leaseExpiresAt!)),
+          beforeMs,
+        );
+        const [rawClaimed] = yield* sql<{ readonly lease_expires_at: string | null }>`
+          SELECT lease_expires_at FROM orchestration_v2_effect_outbox
+          WHERE effect_id = ${claimed.value.id}
+        `;
+        assert.equal(rawClaimed?.lease_expires_at, claimed.value.leaseExpiresAt);
+
+        const badRenewExit = yield* Effect.exit(
+          outbox.renewLease({ effectId: claimed.value.id, workerId, leaseDurationMs: -1 }),
+        );
+        assert.isTrue(Exit.isFailure(badRenewExit));
+        assert.isTrue(
+          yield* outbox.renewLease({
+            effectId: claimed.value.id,
+            workerId,
+            leaseDurationMs: 120_000,
+          }),
+        );
+        assert.isTrue(yield* outbox.succeed({ effectId: claimed.value.id, workerId }));
+        const [rawSettled] = yield* sql<{ readonly lease_expires_at: string | null }>`
+          SELECT lease_expires_at FROM orchestration_v2_effect_outbox
+          WHERE effect_id = ${claimed.value.id}
+        `;
+        assert.isNull(rawSettled?.lease_expires_at);
+
+        const second = yield* outbox.claimNext({ workerId, leaseDurationMs: 60_000 });
+        assert.equal(Option.getOrThrow(second).id, "effect:foundation-lease-write-guard:2");
+        assert.isTrue(
+          yield* outbox.retry({
+            effectId: "effect:foundation-lease-write-guard:2",
+            workerId,
+            error: "transient",
+            delayMs: 0,
+          }),
+        );
+        const [rawRetried] = yield* sql<{ readonly lease_expires_at: string | null }>`
+          SELECT lease_expires_at FROM orchestration_v2_effect_outbox
+          WHERE effect_id = 'effect:foundation-lease-write-guard:2'
+        `;
+        assert.isNull(rawRetried?.lease_expires_at);
+
+        const secondAgain = yield* outbox.claimNext({ workerId, leaseDurationMs: 60_000 });
+        assert.equal(Option.getOrThrow(secondAgain).id, "effect:foundation-lease-write-guard:2");
+        assert.isTrue(
+          yield* outbox.fail({
+            effectId: "effect:foundation-lease-write-guard:2",
+            workerId,
+            error: "permanent",
+          }),
+        );
+        const [rawFailed] = yield* sql<{ readonly lease_expires_at: string | null }>`
+          SELECT lease_expires_at FROM orchestration_v2_effect_outbox
+          WHERE effect_id = 'effect:foundation-lease-write-guard:2'
+        `;
+        assert.isNull(rawFailed?.lease_expires_at);
+      }).pipe(Effect.provide(layerIsolatedOutbox)),
+  );
+
+  it.effect(
+    "reaps running rows with NULL, malformed, or expired leases so subsequent thread work proceeds",
+    () =>
+      Effect.gen(function* () {
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const sql = yield* SqlClient.SqlClient;
+        const now = yield* DateTime.now;
+        const nowIso = DateTime.formatIso(now);
+        const pastIso = DateTime.formatIso(DateTime.subtract(now, { minutes: 5 }));
+        const threadId = ThreadId.make("thread:foundation-null-lease-reap");
+        const insertRunning = (
+          id: string,
+          effectType: string,
+          payload: string,
+          leaseExpiresAt: string | null,
+          attemptCount = 1,
+        ) => sql`
+          INSERT INTO orchestration_v2_effect_outbox (
+            effect_id, command_id, thread_id, effect_type, payload_json, status,
+            attempt_count, available_at, lease_owner, lease_expires_at, created_at, updated_at
+          ) VALUES (
+            ${id}, 'command:null-lease-reap', ${threadId}, ${effectType}, ${payload},
+            'running', ${attemptCount}, ${pastIso}, 'orchestration-v2:809',
+            ${leaseExpiresAt}, ${pastIso}, ${pastIso}
+          )
+        `;
+
+        yield* insertRunning(
+          "effect:null-lease:wedged-start",
+          "provider-turn.start",
+          '{"type":"provider-turn.start","runId":"run:null-lease:wedged"}',
+          null,
+        );
+        yield* insertRunning(
+          "effect:null-lease:expired-start",
+          "provider-turn.start",
+          '{"type":"provider-turn.start","runId":"run:null-lease:expired"}',
+          pastIso,
+        );
+        yield* insertRunning(
+          "effect:null-lease:garbage-start",
+          "provider-turn.start",
+          '{"type":"provider-turn.start","runId":"run:null-lease:garbage"}',
+          "not-a-timestamp",
+        );
+        yield* insertRunning(
+          "effect:null-lease:replay-safe",
+          "terminal.cleanup",
+          '{"type":"terminal.cleanup"}',
+          null,
+          1,
+        );
+        yield* insertRunning(
+          "effect:null-lease:replay-safe-exhausted",
+          "terminal.cleanup",
+          '{"type":"terminal.cleanup"}',
+          null,
+          5,
+        );
+        yield* outbox.enqueue([
+          {
+            id: "effect:null-lease:next-start",
+            commandId: CommandId.make("command:null-lease:next-start"),
+            threadId,
+            request: {
+              type: "provider-turn.start",
+              runId: RunId.make("run:null-lease:next"),
+            },
+          },
+        ]);
+
+        const nextClaimable = yield* outbox.nextClaimableAt();
+        assert.isTrue(Option.isSome(nextClaimable));
+
+        const claimed = yield* outbox.claimNext({ workerId: "recovery-worker", maxAttempts: 5 });
+        assert.isTrue(Option.isSome(claimed));
+        if (Option.isNone(claimed)) return;
+        assert.equal(claimed.value.id, "effect:null-lease:replay-safe");
+        assert.isNotNull(claimed.value.leaseExpiresAt);
+
+        const wedged = Option.getOrThrow(yield* outbox.get("effect:null-lease:wedged-start"));
+        assert.equal(wedged.status, "failed");
+        assert.isNull(wedged.leaseOwner);
+        assert.isNull(wedged.leaseExpiresAt);
+        assert.include(wedged.lastError ?? "", "NULL");
+
+        const expired = Option.getOrThrow(yield* outbox.get("effect:null-lease:expired-start"));
+        assert.equal(expired.status, "failed");
+        assert.isNull(expired.leaseOwner);
+        assert.isNull(expired.leaseExpiresAt);
+        assert.include(expired.lastError ?? "", "expired");
+
+        const garbage = Option.getOrThrow(yield* outbox.get("effect:null-lease:garbage-start"));
+        assert.equal(garbage.status, "failed");
+        assert.isNull(garbage.leaseExpiresAt);
+
+        const exhausted = Option.getOrThrow(
+          yield* outbox.get("effect:null-lease:replay-safe-exhausted"),
+        );
+        assert.equal(exhausted.status, "failed");
+        assert.isNull(exhausted.leaseExpiresAt);
+
+        assert.isTrue(
+          yield* outbox.succeed({ effectId: claimed.value.id, workerId: "recovery-worker" }),
+        );
+
+        const nextStart = yield* outbox.claimNext({ workerId: "recovery-worker", maxAttempts: 5 });
+        assert.equal(Option.getOrThrow(nextStart).id, "effect:null-lease:next-start");
+        assert.isAbove(
+          DateTime.toEpochMillis(DateTime.makeUnsafe(Option.getOrThrow(nextStart).leaseExpiresAt!)),
+          DateTime.toEpochMillis(DateTime.makeUnsafe(nowIso)),
+        );
+        const healthyReap = yield* outbox.reapExpiredLeases({ maxAttempts: 5 });
+        assert.equal(healthyReap.failed, 0);
+        assert.equal(healthyReap.requeued, 0);
+        assert.equal(
+          Option.getOrThrow(yield* outbox.get("effect:null-lease:next-start")).status,
+          "running",
+        );
+        const cancelled = yield* outbox.cancelUnsettled({
+          threadId,
+          effectTypes: ["provider-turn.start"],
+          reason: "cleanup",
+        });
+        assert.deepEqual(cancelled, ["effect:null-lease:next-start"]);
+        const [rawCancelled] = yield* sql<{ readonly lease_expires_at: string | null }>`
+          SELECT lease_expires_at FROM orchestration_v2_effect_outbox
+          WHERE effect_id = 'effect:null-lease:next-start'
+        `;
+        assert.isNull(rawCancelled?.lease_expires_at);
+      }).pipe(Effect.provide(layerIsolatedOutbox)),
   );
 
   it.effect(
