@@ -42,6 +42,7 @@ import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 
@@ -735,7 +736,13 @@ export const RunExecutionServiceV2Error = Schema.Union([
 ]);
 export type RunExecutionServiceV2Error = typeof RunExecutionServiceV2Error.Type;
 
+const startTimeoutMessage = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return Cause.isTimeoutError(error) ? error.message : undefined;
+};
+
 export interface RunExecutionServiceV2StartRootRunInput {
+  readonly startTimeout: Effect.Effect<never, Cause.TimeoutError>;
   readonly commandId: CommandId;
   readonly appThread: OrchestrationV2AppThread;
   readonly providerSessionId: ProviderSessionId;
@@ -814,10 +821,12 @@ export interface RunExecutionServiceV2Shape {
     input: RunExecutionServiceV2StartRootRunInput,
   ) => Effect.Effect<void, RunExecutionServiceV2Error>;
   /**
-   * Starts the run's baseline capture on a child fiber so it overlaps provider session startup.
+   * Keep baseline capture in the startup scope across the handoff from opening the session to starting the turn.
    * Pass the returned effect to `startRootRun`, which awaits it before prompting the provider.
    */
-  readonly forkBaseline: (input: RunBaselineInput) => Effect.Effect<Effect.Effect<void>>;
+  readonly forkBaseline: (
+    input: RunBaselineInput,
+  ) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
 }
 
 export class RunExecutionServiceV2 extends Context.Service<
@@ -1333,7 +1342,7 @@ export const layer: Layer.Layer<
     return RunExecutionServiceV2.of({
       forkBaseline: (input) =>
         captureRunBaseline(input).pipe(
-          Effect.forkChild({ startImmediately: true }),
+          Effect.forkScoped({ startImmediately: true }),
           Effect.map(Fiber.join),
         ),
       startRootRun: Effect.fn("RunExecutionService.startRootRun")(function* (input) {
@@ -1397,6 +1406,7 @@ export const layer: Layer.Layer<
           }
           return responseStreamingMode;
         }).pipe(
+          Effect.raceFirst(input.startTimeout),
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
               if (Cause.hasInterruptsOnly(cause)) {
@@ -1415,7 +1425,7 @@ export const layer: Layer.Layer<
                 terminal: makeFailedTerminalEvent(
                   makeProviderFailure({
                     cause: Cause.squash(cause),
-                    message: "Run preparation failed.",
+                    message: startTimeoutMessage(cause) ?? "Run preparation failed.",
                     class: "unknown",
                   }),
                   input.providerTurnOrdinal * 100 + 1,
@@ -2982,6 +2992,7 @@ export const layer: Layer.Layer<
                     ),
                   );
         yield* Effect.andThen(shouldStart, startTurn).pipe(
+          Effect.raceFirst(input.startTimeout),
           // An interrupted send may have arrived, so only an error counts as a refusal.
           Effect.onExit((exit) =>
             Deferred.succeed(
@@ -3025,6 +3036,7 @@ export const layer: Layer.Layer<
                           terminal: makeFailedTerminalEvent(
                             makeProviderFailure({
                               cause: Cause.squash(cause),
+                              message: startTimeoutMessage(cause),
                               class: Exit.isFailure(shouldStart) ? "unknown" : "provider_error",
                             }),
                             latestItemOrdinal + 1,
