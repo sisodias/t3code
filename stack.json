@@ -396,6 +396,25 @@
           ]
         }
       ]
+    },
+    {
+      "name": "stalled-start",
+      "branch": "siso/stalled-start",
+      "base": "upstream",
+      "why": "A chat stuck opening a session or sending its first message could block other chats on the same plan until a server restart. Give startup 20 minutes, release the queue entry and ignore late replies.",
+      "upstream_pr": null,
+      "tests": [
+        {
+          "cwd": "apps/server",
+          "args": [
+            "vp",
+            "test",
+            "run",
+            "src/orchestration-v2/EffectWorker.test.ts",
+            "--maxWorkers=1"
+          ]
+        }
+      ]
     }
   ],
   "build_checks": [
