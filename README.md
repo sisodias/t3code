@@ -22,6 +22,7 @@ The T3 Code that SISO runs is an upstream nightly from pingdotgg/t3code plus a s
 | child-no-cards: a delegated agent that asks a question or for a secret is refused, instead of waiting on a card nobody sees | `siso/child-no-cards` | nightly | SISO-only for now |
 | codex-probe-no-plugin-clone: T3's checks on Codex stop downloading its plugin list | `siso/codex-probe-no-plugin-clone` | nightly | SISO-only for now |
 | settled-thread-archive: a thread settled or archived for 30 days moves its steps to a checked file on the vault and gets them back when opened. `userdata/thread-archive.json` sets `target` (a folder, or `ssh://user@host/folder`), `days` and `enabled`; without it, only a machine that has `/Volumes/SISO-STORAGE-VAULT/archives/t3-threads` archives | `siso/settled-thread-retention` | nightly | SISO-only |
+| stalled-start keeps a stuck chat from blocking the next chat on the same plan | `siso/stalled-start` | nightly | SISO-only for now |
 
 The rule since 13 Dec 2026: a patch stays only if it is part of the fork machinery (updates, glibc-ceiling), keeps agents running (fallbacks, quota check, thread-move) or closes a security hole, and upstream has nothing like it. UI changes go upstream or not at all.
 
