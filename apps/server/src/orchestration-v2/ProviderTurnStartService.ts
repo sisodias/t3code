@@ -35,6 +35,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -963,6 +964,7 @@ export const layer: Layer.Layer<
         readonly runId: RunId;
         readonly willRetry?: boolean;
       },
+      startTimeout: Effect.Effect<never, Cause.TimeoutError>,
       captureStartingRun: (run: OrchestrationV2Run) => void,
       admissionValid: Effect.Effect<boolean> | undefined,
     ) {
@@ -3470,6 +3472,7 @@ export const layer: Layer.Layer<
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
       return runExecution.startRootRun({
+        startTimeout,
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
         providerSessionId,
@@ -3540,6 +3543,18 @@ export const layer: Layer.Layer<
       "ProviderTurnStartService.start",
     )(
       function* (input) {
+        // Allow three boots with tool registration (5m + 90s each). Share the deadline
+        // across the running write so each phase can use its own failure handler.
+        const timer = yield* Effect.sleep("20 minutes").pipe(Effect.forkChild);
+        const startTimeout = Fiber.join(timer).pipe(
+          Effect.andThen(() =>
+            Effect.fail(
+              new Cause.TimeoutError(
+                "This chat did not start within 20 minutes. Send your message again.",
+              ),
+            ),
+          ),
+        );
         let startingRun: OrchestrationV2Run | undefined;
         const captureStartingRun = (run: OrchestrationV2Run) => {
           startingRun = run;
@@ -3584,7 +3599,7 @@ export const layer: Layer.Layer<
               .pipe(Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot)));
           // Settling a turn a restart cut off, or moving to a compacted session, changes what a
           // start reads, so it starts again; each can happen once.
-          const startAttempt = start(input, captureStartingRun, admission?.valid);
+          const startAttempt = start(input, startTimeout, captureStartingRun, admission?.valid);
           const startSettled = startAttempt.pipe(
             Effect.filterOrElse(
               (started) => started !== CUT_TURN_SETTLED,
@@ -3619,10 +3634,32 @@ export const layer: Layer.Layer<
             } else if (!(yield* providerTurn.worktreeSetup)) return;
             providerTurn = yield* withLease;
           }
-          if (providerTurn !== undefined) {
+          return providerTurn;
+        }).pipe(
+          Effect.raceFirst(startTimeout),
+          Effect.catchTags({
+            TimeoutError: (error) => {
+              // Without an attempt we can only release the claim for retry.
+              if (startingRun?.activeAttemptId == null || startingRun.rootNodeId == null)
+                return Effect.fail(
+                  new ProviderTurnStartError({ runId: input.runId, cause: error }),
+                );
+              return service
+                .failStartingRun({
+                  threadId: input.threadId,
+                  runId: input.runId,
+                  attemptId: startingRun.activeAttemptId,
+                  rootNodeId: startingRun.rootNodeId,
+                  message: error.message,
+                })
+                .pipe(Effect.as(undefined));
+            },
+          }),
+          Effect.flatMap((providerTurn) => {
+            if (providerTurn === undefined) return Effect.void;
             // Run execution owns finalization after the running write. A later
             // failure must not settle a replacement attempt committed by steering.
-            yield* providerTurn.pipe(
+            return providerTurn.pipe(
               Effect.catchCauseIf(
                 (cause) => !Cause.hasInterruptsOnly(cause),
                 (cause) =>
@@ -3633,8 +3670,7 @@ export const layer: Layer.Layer<
                   ),
               ),
             );
-          }
-        }).pipe(
+          }),
           Effect.scoped,
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
@@ -3663,7 +3699,7 @@ export const layer: Layer.Layer<
           ),
         ),
     );
-    return ProviderTurnStartServiceV2.of({
+    const service: ProviderTurnStartServiceV2Shape = ProviderTurnStartServiceV2.of({
       start: startWithWorkspaceLease,
       failStartingRun: Effect.fn("ProviderTurnStartService.failStartingRun")(
         function* ({ threadId, runId, attemptId, rootNodeId, message }) {
@@ -3710,5 +3746,6 @@ export const layer: Layer.Layer<
           ),
       ),
     });
+    return service;
   }),
 );

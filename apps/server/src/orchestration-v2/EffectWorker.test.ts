@@ -3,6 +3,10 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
@@ -33,6 +37,10 @@ import * as CheckpointService from "./CheckpointService.ts";
 import * as DelegateLaunches from "./DelegateLaunches.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
+import { makeFailingTurnAdapter, type CapturedTurn } from "../../testkit/FailingTurnAdapter.ts";
+import { CODEX_MODEL_SELECTION } from "../../testkit/fixtures/shared.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
 import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
@@ -499,4 +507,106 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
       assert.include(stored.value.lastError ?? "", "simulated success settlement failure");
     }
   }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect.each(["openSession", "startTurn"] as const)(
+  "releases a stalled %s so the next chat on the same plan can start",
+  (phase) =>
+    Effect.gen(function* () {
+      const stalled = ThreadId.make("stalled");
+      const slow = ThreadId.make("slow");
+      const opening = yield* Deferred.make<void>();
+      const slowOpening = yield* Deferred.make<void>();
+      const healthyDelay = Duration.seconds(3 * (300 + 90));
+      const wait = (id: ThreadId) =>
+        id === stalled
+          ? Deferred.succeed(opening, undefined).pipe(Effect.andThen(Effect.never))
+          : Deferred.succeed(slowOpening, undefined).pipe(
+              Effect.andThen(Effect.sleep(healthyDelay)),
+            );
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const adapter = makeFailingTurnAdapter({
+        instanceId: CODEX_MODEL_SELECTION.instanceId,
+        driver: ProviderDriverKind.make("codex"),
+        capabilities: CodexProviderCapabilities,
+        failures: {},
+        captured,
+      });
+      const databaseLayer = SqlitePersistence.layerMemory;
+      const runtime = ProviderReplayHarness.layerWithRegistry(
+        { name: "stalled-start" },
+        ProviderAdapterRegistry.layerFromAdapters([
+          {
+            ...adapter,
+            openSession: (input) =>
+              phase === "openSession"
+                ? wait(input.threadId).pipe(Effect.andThen(adapter.openSession(input)))
+                : adapter.openSession(input).pipe(
+                    Effect.map((session) => ({
+                      ...session,
+                      startTurn: (turn) =>
+                        wait(turn.threadId).pipe(Effect.andThen(session.startTurn(turn))),
+                    })),
+                  ),
+          },
+        ]),
+        { databaseLayer, runEffectWorker: false },
+      );
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const create = (id: ThreadId) =>
+          orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(id),
+            threadId: id,
+            projectId: ProjectId.make("project"),
+            title: id,
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "agent",
+            creationSource: "mcp",
+            linkOrigin: { sessionId: "linked", label: "Remote" },
+            delegatedFrom: {
+              environmentId: EnvironmentId.make("remote"),
+              threadId,
+              title: "Parent",
+            },
+            initialMessage: { messageId: MessageId.make(id), text: id, attachments: [] },
+          });
+        const filter = { lane: "turns", delegateFilter: [] } as const;
+        const start = worker.runOnce(filter);
+        yield* create(stalled);
+        const first = yield* start.pipe(Effect.forkScoped);
+        yield* Effect.raceFirst(Deferred.await(opening), Fiber.join(first));
+        assert.isTrue(yield* Deferred.isDone(opening));
+        yield* create(slow);
+        // A delegated start waits only while its predecessor is still marked starting.
+        if (phase === "openSession")
+          assert.isTrue(Option.isNone(yield* worker.nextClaimableAt(filter)));
+        yield* TestClock.adjust("20 minutes");
+        const row = (yield* outbox.listByCommandId(CommandId.make(stalled))).find(
+          (effect) => effect.request.type === "provider-turn.start",
+        );
+        assert.equal(row?.status, "succeeded");
+        assert.isNull(row?.leaseOwner);
+        assert.isTrue(yield* Fiber.join(first));
+        const failed = yield* orchestrator.getThreadProjection(stalled);
+        assert.equal(failed.runs[0]?.status, "failed");
+        const error = failed.turnItems.find((item) => item.type === "error");
+        assert.include(error?.failure?.message ?? "", "did not start");
+        const next = yield* start.pipe(Effect.forkScoped);
+        yield* Effect.raceFirst(Deferred.await(slowOpening), Fiber.join(next));
+        assert.isTrue(yield* Deferred.isDone(slowOpening));
+        yield* TestClock.adjust(healthyDelay);
+        assert.isTrue(yield* Fiber.join(next));
+        assert.lengthOf(yield* Ref.get(captured), 1);
+      }).pipe(
+        Effect.provide(Layer.merge(runtime, EffectOutbox.layer.pipe(Layer.provide(databaseLayer)))),
+      );
+    }),
 );
