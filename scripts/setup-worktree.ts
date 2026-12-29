@@ -3,6 +3,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
+import { tryCowHydrateNodeModules } from "./setup-worktree-cow.ts";
+
 const ENV_FILES = [".env", NodePath.join("infra", "relay", ".env")];
 
 const worktree = NodePath.dirname(import.meta.dirname);
@@ -46,33 +48,42 @@ if (!projectRoot) {
   throw new Error("T3CODE_PROJECT_ROOT is not set. Run this through the t3.json setup action.");
 }
 
-// Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
-// flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
-// Pipe output so the failure marker can keep its tail.
-const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
-  cwd: worktree,
-  shell: true,
-  stdio: ["ignore", "pipe", "pipe"],
-});
-activeInstall = install;
-let installOutput = "";
-for (const [source, target] of [
-  [install.stdout, process.stdout],
-  [install.stderr, process.stderr],
-] as const) {
-  source.setEncoding("utf8");
-  source.on("data", (chunk: string) => {
-    target.write(chunk);
-    installOutput = (installOutput + chunk).slice(-8_000);
+// On Linux, CoW-clone node_modules from the main checkout when lockfiles match so worktrees
+// skip a cold install and avoid duplicating gigabytes on Btrfs/XFS. Falls back to `vp i`.
+const cowHydration = await tryCowHydrateNodeModules({ projectRoot, worktree });
+if (cowHydration.hydrated) {
+  process.stdout.write(
+    `Hydrated node_modules via ${cowHydration.method} (${cowHydration.durationMs}ms).\n`,
+  );
+} else {
+  // Use the shell for Windows vp shims. Unattended installs need pnpm's confirmation
+  // flag and closed stdin so other prompts fail. A stale lockfile must fail, not be rewritten.
+  // Pipe output so the failure marker can keep its tail.
+  const install = NodeChildProcess.spawn("vp i --frozen-lockfile -- --yes", {
+    cwd: worktree,
+    shell: true,
+    stdio: ["ignore", "pipe", "pipe"],
   });
-}
-const installStatus = await new Promise<number | null>((resolve) => install.on("close", resolve));
-activeInstall = undefined;
-if (installStatus !== 0 || cancelSignal) {
-  failureDetail = cancelSignal
-    ? `Cancelled by ${cancelSignal}.`
-    : installOutput.trimEnd().split("\n").slice(-30).join("\n");
-  process.exit(installStatus || 1);
+  activeInstall = install;
+  let installOutput = "";
+  for (const [source, target] of [
+    [install.stdout, process.stdout],
+    [install.stderr, process.stderr],
+  ] as const) {
+    source.setEncoding("utf8");
+    source.on("data", (chunk: string) => {
+      target.write(chunk);
+      installOutput = (installOutput + chunk).slice(-8_000);
+    });
+  }
+  const installStatus = await new Promise<number | null>((resolve) => install.on("close", resolve));
+  activeInstall = undefined;
+  if (installStatus !== 0 || cancelSignal) {
+    failureDetail = cancelSignal
+      ? `Cancelled by ${cancelSignal}.`
+      : installOutput.trimEnd().split("\n").slice(-30).join("\n");
+    process.exit(installStatus || 1);
+  }
 }
 
 // pnpm cannot clone or hardlink across filesystems, so a store on another
