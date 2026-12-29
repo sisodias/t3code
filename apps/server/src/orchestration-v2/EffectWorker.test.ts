@@ -3,6 +3,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  NodeId,
   ProviderInstanceId,
   ProviderThreadId,
   RunAttemptId,
@@ -50,6 +51,8 @@ const { layerAll: layerPersistence } = makePersistenceLayers();
 function makeExecutorLayer(input: {
   readonly continueAfterRestart?: boolean;
   readonly rollback?: CheckpointRollbackService.CheckpointRollbackServiceV2Shape["execute"];
+  readonly start?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["start"];
+  readonly failStartingRun?: ProviderTurnStartService.ProviderTurnStartServiceV2Shape["failStartingRun"];
   readonly decorateThreads: (
     threads: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
@@ -84,8 +87,8 @@ function makeExecutorLayer(input: {
     Layer.succeed(
       ProviderTurnStartService.ProviderTurnStartServiceV2,
       ProviderTurnStartService.ProviderTurnStartServiceV2.of({
-        failStartingRun: () => Effect.void,
-        start: () => Effect.void,
+        failStartingRun: input.failStartingRun ?? (() => Effect.void),
+        start: input.start ?? (() => Effect.void),
       }),
     ),
     Layer.succeed(
@@ -243,6 +246,7 @@ it.effect("reports a rollback blocked by a held Git index lock only after the la
         attemptCount: 1,
         availableAt: timestamp,
         leaseOwner: "test-worker",
+        leaseExpiresAt: null,
         createdAt: timestamp,
         updatedAt: timestamp,
         completedAt: null,
@@ -278,6 +282,7 @@ it.effect("settles a delegated child once its restart continuation fails for goo
       attemptCount: 1,
       availableAt: timestamp,
       leaseOwner: "test-worker",
+      leaseExpiresAt: null,
       createdAt: timestamp,
       updatedAt: timestamp,
       completedAt: null,
@@ -499,4 +504,169 @@ it.effect("terminalizes a process-bound claim when success settlement fails", ()
       assert.include(stored.value.lastError ?? "", "simulated success settlement failure");
     }
   }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect("times out a hung provider-turn.start and fails it once attempts are exhausted", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const effectId = "effect:worker-provider-turn-start-timeout";
+    const workerId = "worker-provider-turn-start-timeout";
+    yield* outbox.enqueue([
+      {
+        id: effectId,
+        commandId: CommandId.make("command:worker-provider-turn-start-timeout"),
+        threadId: ThreadId.make("thread:worker-provider-turn-start-timeout"),
+        request: {
+          type: "provider-turn.start",
+          runId: RunId.make("run:worker-provider-turn-start-timeout"),
+        },
+      },
+    ]);
+    const retries = yield* Ref.make(0);
+    const interrupted = yield* Deferred.make<void>();
+    const started = yield* Deferred.make<void>();
+    const layerOutbox = Layer.succeed(
+      EffectOutbox.EffectOutboxV2,
+      EffectOutbox.EffectOutboxV2.of({
+        ...outbox,
+        retry: (input) =>
+          Ref.update(retries, (count) => count + 1).pipe(Effect.andThen(outbox.retry(input))),
+      }),
+    );
+    const layerExecutor = Layer.succeed(
+      EffectWorker.OrchestrationEffectExecutorV2,
+      EffectWorker.OrchestrationEffectExecutorV2.of({
+        execute: () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Effect.never),
+            Effect.onInterrupt(() => Deferred.succeed(interrupted, undefined).pipe(Effect.ignore)),
+          ),
+      }),
+    );
+    const layerWorker = EffectWorker.layerWithOptions({ workerId, maxAttempts: 1 }).pipe(
+      Layer.provide(Layer.merge(layerOutbox, layerExecutor)),
+    );
+
+    const workerFiber = yield* EffectWorker.OrchestrationEffectWorkerV2.pipe(
+      Effect.flatMap((worker) => worker.runOnce()),
+      Effect.provide(layerWorker),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(started);
+    yield* TestClock.adjust(EffectWorker.PROVIDER_TURN_START_EXECUTION_TIMEOUT);
+    assert.isTrue(yield* Fiber.join(workerFiber));
+    yield* Deferred.await(interrupted);
+    assert.equal(yield* Ref.get(retries), 0);
+    const stored = yield* outbox.get(effectId);
+    assert.isTrue(Option.isSome(stored));
+    if (Option.isSome(stored)) {
+      assert.equal(stored.value.status, "failed");
+      assert.include(stored.value.lastError ?? "", "Timed out");
+    }
+  }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect("renews the effect lease while a long-running effect executes and stops afterwards", () =>
+  Effect.gen(function* () {
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const effectId = "effect:worker-lease-heartbeat";
+    const workerId = "worker-lease-heartbeat";
+    yield* outbox.enqueue([
+      {
+        id: effectId,
+        commandId: CommandId.make("command:worker-lease-heartbeat"),
+        threadId: ThreadId.make("thread:worker-lease-heartbeat"),
+        request: { type: "provider-runtime.continue", sourceRunId: runId },
+      },
+    ]);
+    const renewals = yield* Ref.make(0);
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const layerOutbox = Layer.succeed(
+      EffectOutbox.EffectOutboxV2,
+      EffectOutbox.EffectOutboxV2.of({
+        ...outbox,
+        renewLease: (input) =>
+          Ref.update(renewals, (count) => count + 1).pipe(Effect.andThen(outbox.renewLease(input))),
+      }),
+    );
+    const layerExecutor = Layer.succeed(
+      EffectWorker.OrchestrationEffectExecutorV2,
+      EffectWorker.OrchestrationEffectExecutorV2.of({
+        execute: () =>
+          Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(release))),
+      }),
+    );
+    const layerWorker = EffectWorker.layerWithOptions({
+      workerId,
+      leaseDurationMs: 30_000,
+    }).pipe(Layer.provide(Layer.merge(layerOutbox, layerExecutor)));
+
+    const workerFiber = yield* EffectWorker.OrchestrationEffectWorkerV2.pipe(
+      Effect.flatMap((worker) => worker.runOnce()),
+      Effect.provide(layerWorker),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(started);
+    assert.equal(yield* Ref.get(renewals), 0);
+    yield* TestClock.adjust(Duration.seconds(10));
+    assert.equal(yield* Ref.get(renewals), 1);
+    yield* TestClock.adjust(Duration.seconds(10));
+    assert.equal(yield* Ref.get(renewals), 2);
+    yield* Deferred.succeed(release, undefined);
+    assert.isTrue(yield* Fiber.join(workerFiber));
+    yield* TestClock.adjust(Duration.seconds(30));
+    assert.equal(yield* Ref.get(renewals), 2);
+  }).pipe(Effect.provide(Layer.fresh(layerPersistence))),
+);
+
+it.effect(
+  "forwards timeout messages to failStartingRun on the final provider-turn.start attempt",
+  () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const timestamp = DateTime.formatIso(now);
+      const failureMessages = yield* Ref.make<ReadonlyArray<string | undefined>>([]);
+      const layer = makeExecutorLayer({
+        decorateThreads: (threads) => threads,
+        start: () =>
+          Effect.fail(
+            new ProviderTurnStartService.ProviderTurnStartError({
+              runId,
+              attemptId: RunAttemptId.make("attempt:timeout-forward"),
+              rootNodeId: NodeId.make("node:timeout-root"),
+              cause: new ProviderTurnStartService.ProviderTurnStartTimeoutError({
+                runId,
+                timeoutMs: Duration.toMillis(ProviderTurnStartService.PROVIDER_TURN_START_TIMEOUT),
+              }),
+            }),
+          ),
+        failStartingRun: ({ message }) =>
+          Ref.update(failureMessages, (current) => [...current, message]),
+      });
+      yield* Effect.gen(function* () {
+        const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+        yield* executor.execute(
+          {
+            id: "effect:timeout-forward",
+            commandId: CommandId.make("command:timeout-forward"),
+            threadId,
+            request: { type: "provider-turn.start", runId },
+            status: "running",
+            attemptCount: 5,
+            availableAt: timestamp,
+            leaseOwner: "test-worker",
+            leaseExpiresAt: timestamp,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            completedAt: null,
+            lastError: null,
+          },
+          { willRetry: false },
+        );
+      }).pipe(Effect.provide(layer));
+      const [message] = yield* Ref.get(failureMessages);
+      assert.isDefined(message);
+      assert.include(message, "timed out");
+    }),
 );

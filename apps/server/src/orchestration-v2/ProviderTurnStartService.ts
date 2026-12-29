@@ -34,6 +34,7 @@ import {
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -132,6 +133,23 @@ export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStart
     rootNodeId: Schema.optional(NodeId),
   },
 ) {}
+
+export class ProviderTurnStartTimeoutError extends Schema.TaggedError<ProviderTurnStartTimeoutError>()(
+  "ProviderTurnStartTimeoutError",
+  {
+    runId: RunId,
+    timeoutMs: Schema.Number,
+  },
+) {
+  override get message(): string {
+    return `Starting this turn timed out after ${Math.round(this.timeoutMs / 1000)} seconds. Send the message again; if it keeps timing out, check the server logs.`;
+  }
+}
+
+export const isProviderTurnStartTimeoutError = Schema.is(ProviderTurnStartTimeoutError);
+
+// Covers Codex initialize (30s), MCP registration (90s), request deadlines (2m), and Claude boot (5m).
+export const PROVIDER_TURN_START_TIMEOUT = Duration.minutes(5);
 
 class WorktreeSetupScriptFailedError extends Schema.TaggedError<WorktreeSetupScriptFailedError>()(
   "WorktreeSetupScriptFailedError",
@@ -3636,6 +3654,25 @@ export const layer: Layer.Layer<
           }
         }).pipe(
           Effect.scoped,
+          Effect.timeoutOrElse({
+            duration: PROVIDER_TURN_START_TIMEOUT,
+            orElse: () =>
+              Effect.fail(
+                new ProviderTurnStartError({
+                  runId: input.runId,
+                  cause: new ProviderTurnStartTimeoutError({
+                    runId: input.runId,
+                    timeoutMs: Duration.toMillis(PROVIDER_TURN_START_TIMEOUT),
+                  }),
+                  ...(startingRun?.activeAttemptId == null || startingRun.rootNodeId == null
+                    ? {}
+                    : {
+                        attemptId: startingRun.activeAttemptId,
+                        rootNodeId: startingRun.rootNodeId,
+                      }),
+                }),
+              ),
+          }),
           Effect.catchCauseIf(
             (cause) => !Cause.hasInterruptsOnly(cause),
             (cause) =>

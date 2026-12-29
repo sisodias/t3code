@@ -7,6 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
@@ -45,10 +46,15 @@ export class OrchestrationEffectExecutionError extends Schema.TaggedError<Orches
     effectId: Schema.String,
     effectType: Schema.String,
     cause: Schema.optional(Schema.Defect()),
+    timedOut: Schema.optional(Schema.Boolean),
   },
 ) {}
 
 const isOrchestrationEffectExecutionError = Schema.is(OrchestrationEffectExecutionError);
+const isEffectExecutionTimeout = (cause: Cause.Cause<unknown>) =>
+  Cause.findErrorOption(cause).pipe(
+    Option.exists((error) => isOrchestrationEffectExecutionError(error) && error.timedOut === true),
+  );
 
 /**
  * Do not apply this to `provider-turn.restart`: that compound effect also runs
@@ -157,6 +163,9 @@ export const layerExecutor: Layer.Layer<
                     runId,
                     attemptId: failure.attemptId,
                     rootNodeId: failure.rootNodeId,
+                    ...(ProviderTurnStartService.isProviderTurnStartTimeoutError(failure.cause)
+                      ? { message: failure.cause.message }
+                      : {}),
                   });
                 }),
               ),
@@ -766,28 +775,38 @@ export const layerExecutor: Layer.Layer<
   }),
 );
 
-// A running effect blocks later work on its thread and its lease is never reclaimed in-process,
-// so a stop that hangs must give up and fall through to the normal retry/fail path.
+// A running effect blocks later work on its thread until its lease expires or is settled,
+// so hangs must give up, release session/workspace locks, and fall through to retry/fail.
 const DELEGATED_TASKS_STOP_TIMEOUT = Duration.seconds(30);
+// Backstop past ProviderTurnStartService's 5m startup deadline so wedged pre-reads or custom executors release slots.
+export const PROVIDER_TURN_START_EXECUTION_TIMEOUT = Duration.seconds(330);
 
 const boundExecution =
   (effect: EffectOutbox.OrchestrationEffectV2) =>
-  (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) =>
-    effect.request.type === "delegated-tasks.stop"
-      ? execution.pipe(
+  (execution: Effect.Effect<void, OrchestrationEffectExecutionError>) => {
+    const duration =
+      effect.request.type === "delegated-tasks.stop"
+        ? DELEGATED_TASKS_STOP_TIMEOUT
+        : effect.request.type === "provider-turn.start"
+          ? PROVIDER_TURN_START_EXECUTION_TIMEOUT
+          : undefined;
+    return duration === undefined
+      ? execution
+      : execution.pipe(
           Effect.timeoutOrElse({
-            duration: DELEGATED_TASKS_STOP_TIMEOUT,
+            duration,
             orElse: () =>
               Effect.fail(
                 new OrchestrationEffectExecutionError({
                   effectId: effect.id,
                   effectType: effect.request.type,
-                  cause: `Timed out after ${Duration.format(DELEGATED_TASKS_STOP_TIMEOUT)}.`,
+                  timedOut: true,
+                  cause: `Timed out after ${Duration.format(duration)}.`,
                 }),
               ),
           }),
-        )
-      : execution;
+        );
+  };
 
 export class OrchestrationEffectWorkerError extends Schema.TaggedError<OrchestrationEffectWorkerError>()(
   "OrchestrationEffectWorkerError",
@@ -838,6 +857,7 @@ export class OrchestrationEffectWorkerV2 extends Context.Service<
 export interface OrchestrationEffectWorkerOptions {
   readonly workerId?: string;
   readonly maxAttempts?: number;
+  readonly leaseDurationMs?: number;
 }
 
 export const layerWithOptions = (
@@ -853,7 +873,17 @@ export const layerWithOptions = (
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const executor = yield* OrchestrationEffectExecutorV2;
       const workerId = options.workerId ?? `orchestration-v2:${process.pid}`;
-      const maxAttempts = Math.max(1, options.maxAttempts ?? 5);
+      const maxAttempts = Math.max(
+        1,
+        options.maxAttempts ?? EffectOutbox.DEFAULT_EFFECT_MAX_ATTEMPTS,
+      );
+      const requestedLeaseDurationMs =
+        options.leaseDurationMs ?? Duration.toMillis(EffectOutbox.DEFAULT_EFFECT_LEASE_DURATION);
+      const leaseDurationMs =
+        Number.isFinite(requestedLeaseDurationMs) && Math.floor(requestedLeaseDurationMs) > 0
+          ? Math.floor(requestedLeaseDurationMs)
+          : Duration.toMillis(EffectOutbox.DEFAULT_EFFECT_LEASE_DURATION);
+      const heartbeatIntervalMs = Math.max(1, Math.floor(leaseDurationMs / 3));
       const wasCancelled = (effectId: string) =>
         outbox.get(effectId).pipe(
           Effect.map(
@@ -949,7 +979,9 @@ export const layerWithOptions = (
       // The worker probes for work repeatedly, including when the outbox is empty.
       const runOnce = Effect.fnUntraced(
         function* ({ launchSlot, ...filter }: ClaimFilter = {}) {
-          const claimExit = yield* Effect.exit(outbox.claimNext({ workerId, ...filter }));
+          const claimExit = yield* Effect.exit(
+            outbox.claimNext({ workerId, maxAttempts, leaseDurationMs, ...filter }),
+          );
           yield* increment(orchestrationEffectClaimsTotal, {
             result: Exit.isFailure(claimExit)
               ? "error"
@@ -1008,9 +1040,33 @@ export const layerWithOptions = (
               ...(slot && { launchSlot: slot }),
             })
             .pipe(boundExecution(effect), Effect.as("executed" as const));
-          const exit = yield* Effect.exit(Effect.raceFirst(execution, cancellation)).pipe(
-            Effect.ensuring(outbox.clearCancellation(effect.id)),
+          // Sleep first so fast effects and mocks avoid a redundant renewal right after claim.
+          const heartbeat = Effect.repeat(
+            Effect.sleep(Duration.millis(heartbeatIntervalMs)).pipe(
+              Effect.andThen(
+                outbox.renewLease({ effectId: effect.id, workerId, leaseDurationMs }).pipe(
+                  Effect.catchCauseIf(
+                    (cause) => !Cause.hasInterruptsOnly(cause),
+                    (cause) =>
+                      Effect.logWarning("Failed to renew orchestration effect lease", {
+                        effectId: effect.id,
+                        effectType: effect.request.type,
+                        cause,
+                      }).pipe(Effect.as(true)),
+                  ),
+                ),
+              ),
+            ),
+            { while: (renewed) => renewed },
           );
+          const exit = yield* Effect.exit(
+            Effect.gen(function* () {
+              const heartbeatFiber = yield* Effect.forkChild(heartbeat);
+              return yield* Effect.raceFirst(execution, cancellation).pipe(
+                Effect.ensuring(Fiber.interrupt(heartbeatFiber)),
+              );
+            }),
+          ).pipe(Effect.ensuring(outbox.clearCancellation(effect.id)));
           if (Exit.isSuccess(exit) && exit.value === "cancelled") {
             return true;
           }
@@ -1056,7 +1112,9 @@ export const layerWithOptions = (
                 .succeed({ effectId: effect.id, workerId })
                 .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
             : effect.attemptCount >= maxAttempts &&
-                (!ownsStartingRun(effect.request) || cannotSettleRun(exit.cause))
+                (!ownsStartingRun(effect.request) ||
+                  cannotSettleRun(exit.cause) ||
+                  isEffectExecutionTimeout(exit.cause))
               ? yield* outbox
                   .fail({ effectId: effect.id, workerId, error })
                   .pipe(Effect.onError((cause) => terminalizeClaim(effect, cause)))
