@@ -702,7 +702,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         yield* signalCancellationOnly(requeuedEffectIds);
         yield* signalCancellationOnly(failedEffectIds);
         yield* signalSettled(failedEffectIds);
-        yield* notifyAvailable(total);
+        yield* notifyAvailable(EFFECT_LANES, total);
       }
       return {
         requeued: requeuedEffectIds.length,

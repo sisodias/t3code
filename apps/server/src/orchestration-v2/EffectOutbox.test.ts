@@ -1018,7 +1018,8 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
           assert.equal(yield* Queue.take(started), threadIds[1]);
           assert.isFalse(yield* Deferred.isDone(startedThird));
 
-          yield* TestClock.adjust(Duration.minutes(10));
+          // Stay below PROVIDER_TURN_START_EXECUTION_TIMEOUT (330s) while spanning lease renewal and slotWait.
+          yield* TestClock.adjust(Duration.minutes(5));
           assert.isFalse(yield* Deferred.isDone(startedThird));
 
           const cancelled = yield* outbox.cancelUnsettled({
